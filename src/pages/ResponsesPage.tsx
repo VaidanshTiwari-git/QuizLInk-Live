@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   Filter,
   MessageSquare,
+  MoreVertical,
   Search,
   Share2,
   Star,
@@ -19,8 +20,11 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -133,6 +137,31 @@ export const ResponsesPage: React.FC = () => {
   // Leaderboard & View toggles
   const [anonymizeLeaderboard, setAnonymizeLeaderboard] = useState(false);
   const [exportingType, setExportingType] = useState<'csv' | 'xlsx' | 'feedback_csv' | null>(null);
+  const [summaryFilter, setSummaryFilter] = useState<
+    'all' | 'total' | 'average' | 'highest' | 'passRate' | 'today'
+  >('all');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [headerMenuOpen]);
 
   const updateQueryParams = useCallback(
     (updater: (next: URLSearchParams) => void) => {
@@ -398,6 +427,19 @@ export const ResponsesPage: React.FC = () => {
     return Array.from(buckets.values()).sort((a, b) => a.sortTs - b.sortTs);
   }, [responses]);
 
+  const passFailData = useMemo(() => {
+    let pass = 0;
+    let fail = 0;
+    for (const r of responses) {
+      if (r.passed) pass += 1;
+      else fail += 1;
+    }
+    return [
+      { name: 'Pass', count: pass, fill: '#10b981' },
+      { name: 'Fail', count: fail, fill: '#ef4444' },
+    ];
+  }, [responses]);
+
   const leaderboard = useMemo(() => {
     return [...responses]
       .sort((a, b) => b.score - a.score || a.durationSeconds - b.durationSeconds)
@@ -623,18 +665,133 @@ export const ResponsesPage: React.FC = () => {
       <PainterlyBackground transitionKey={`responses-${quizId || 'default'}-${activeView}`} />
       <Navbar />
 
-      <main className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 ql-page-enter">
+      <main className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6 ql-page-enter">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <OwnerBackButton />
-            <h1 className="font-display heading-fluid font-bold text-slate-900 dark:text-white truncate min-w-0">
-              {quiz.title} — {activeView === 'feedback' ? 'Feedback' : 'Responses'}
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 dark:text-white truncate min-w-0">
+              {quiz.title}
             </h1>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
-            {activeView === 'feedback' ? (
+          <div className="relative shrink-0" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => setHeaderMenuOpen((prev) => !prev)}
+              aria-expanded={headerMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Response actions menu"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+
+            {headerMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Response actions"
+                className="absolute right-0 top-12 w-56 max-w-[calc(100vw-2rem)] ql-card py-1.5 z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={responses.length === 0 || exportingType !== null}
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    handleExport('csv');
+                  }}
+                  className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors text-left"
+                >
+                  {exportingType === 'csv' ? (
+                    <InlineSpinner className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Download className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="truncate">Export CSV {hasActiveFilters ? '(Filtered)' : ''}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={responses.length === 0 || exportingType !== null}
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    handleExport('xlsx');
+                  }}
+                  className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors text-left"
+                >
+                  {exportingType === 'xlsx' ? (
+                    <InlineSpinner className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    Export Excel (.xlsx) {hasActiveFilters ? '(Filtered)' : ''}
+                  </span>
+                </button>
+
+                <Link
+                  to={`/quiz/${quiz.id}/share`}
+                  role="menuitem"
+                  onClick={() => setHeaderMenuOpen(false)}
+                  className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors text-left"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>Share Quiz</span>
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top Tabs: Rectangular side-by-side boxes */}
+        <div
+          role="tablist"
+          aria-label="Responses and Feedback views"
+          className="grid grid-cols-2 gap-2.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'responses'}
+            onClick={() =>
+              updateQueryParams((next) => {
+                next.delete('view');
+              })
+            }
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm border transition-all duration-200 active:scale-[0.99] ${
+              activeView === 'responses'
+                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-sm'
+                : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 font-medium'
+            }`}
+          >
+            <span className="truncate">Responses ({responses.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'feedback'}
+            onClick={() =>
+              updateQueryParams((next) => {
+                next.set('view', 'feedback');
+              })
+            }
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm border transition-all duration-200 active:scale-[0.99] ${
+              activeView === 'feedback'
+                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-sm'
+                : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 font-medium'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">Feedback ({feedbackSubmissions.length})</span>
+          </button>
+        </div>
+
+        {activeView === 'feedback' ? (
+          <div key="feedback-view" className="space-y-6 ql-page-enter">
+            {/* Feedback Export Bar */}
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleExportFeedbackCsv}
@@ -648,79 +805,8 @@ export const ResponsesPage: React.FC = () => {
                 )}
                 Export Feedback CSV
               </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleExport('csv')}
-                  disabled={responses.length === 0 || exportingType !== null}
-                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {exportingType === 'csv' ? <InlineSpinner /> : <Download className="w-3.5 h-3.5" />}
-                  Export CSV {hasActiveFilters ? '(Filtered)' : ''}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleExport('xlsx')}
-                  disabled={responses.length === 0 || exportingType !== null}
-                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {exportingType === 'xlsx' ? (
-                    <InlineSpinner />
-                  ) : (
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                  )}
-                  Export Excel (.xlsx) {hasActiveFilters ? '(Filtered)' : ''}
-                </button>
-              </>
-            )}
-            <Link
-              to={`/quiz/${quiz.id}/share`}
-              className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              Share Quiz
-            </Link>
-          </div>
-        </div>
+            </div>
 
-        {/* View Switcher: Responses vs Feedback */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-slate-200/80 dark:border-slate-800/80 pb-3">
-          <button
-            type="button"
-            onClick={() =>
-              updateQueryParams((next) => {
-                next.delete('view');
-              })
-            }
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-medium border transition-all duration-200 active:scale-[0.98] ${
-              activeView === 'responses'
-                ? 'ql-btn-primary border-transparent font-semibold'
-                : 'ql-btn-secondary bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <span>Responses ({responses.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateQueryParams((next) => {
-                next.set('view', 'feedback');
-              })
-            }
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-medium border transition-all duration-200 active:scale-[0.98] ${
-              activeView === 'feedback'
-                ? 'ql-btn-primary border-transparent font-semibold'
-                : 'ql-btn-secondary bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>Feedback ({feedbackSubmissions.length})</span>
-          </button>
-        </div>
-
-        {activeView === 'feedback' ? (
-          <div key="feedback-view" className="space-y-6 ql-page-enter">
             {/* Feedback Summary Cards */}
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="ql-card p-4 space-y-1">
@@ -931,8 +1017,66 @@ export const ResponsesPage: React.FC = () => {
             )}
           </div>
         ) : (
-          <>
-            {/* Live New Responses Indicator */}
+          <div key="responses-view" className="space-y-6 ql-page-enter">
+            {/* 1. Leaderboard Box (Top 10) */}
+            <section className="ql-card p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Leaderboard (Top 10)
+                  </h2>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={anonymizeLeaderboard}
+                    onChange={(e) => setAnonymizeLeaderboard(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600"
+                  />
+                  Anonymize names
+                </label>
+              </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  No submissions yet. Top scores will appear here automatically.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {leaderboard.map((item, idx) => {
+                    const displayName = anonymizeLeaderboard
+                      ? `Student ${idx + 1}`
+                      : item.respondentDetails?.full_name || item.email;
+                    return (
+                      <Link
+                        key={item.id}
+                        to={`/quiz/${quiz.id}/responses/${item.id}`}
+                        className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2 min-w-0"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                            #{idx + 1}
+                          </p>
+                          <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                            {displayName}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                            {item.score}
+                          </p>
+                          <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                            {item.percentage}%
+                          </p>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* 2. All Students List (with Live Update Indicator, Search, Filters, Sort, Pagination) */}
             {newResponsesCount > 0 && (
               <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-sm font-medium text-emerald-900 dark:text-emerald-200">
@@ -952,60 +1096,8 @@ export const ResponsesPage: React.FC = () => {
               </div>
             )}
 
-            {/* Summary Cards */}
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="ql-card p-4 space-y-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Total Responses
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {summary.total}
-                </p>
-              </div>
-              <div className="ql-card p-4 space-y-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Average Score
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {summary.avgScore}
-                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
-                    {' '}
-                    / {summary.maxPossible}
-                  </span>
-                </p>
-              </div>
-              <div className="ql-card p-4 space-y-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Highest Score
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {summary.maxScore}
-                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
-                    {' '}
-                    / {summary.maxPossible}
-                  </span>
-                </p>
-              </div>
-              <div className="ql-card p-4 space-y-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Pass Rate (&ge;{quiz.passPercent}%)
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {summary.passRate}%
-                </p>
-              </div>
-              <div className="ql-card p-4 space-y-1 sm:col-span-2 lg:col-span-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Responses Today
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {summary.todayCount}
-                </p>
-              </div>
-            </section>
-
             {responses.length === 0 ? (
-              <div className="ql-card p-8 sm:p-12 text-center space-y-4">
+              <div className="ql-card p-6 sm:p-10 text-center space-y-4">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   No responses yet. Share your link to start collecting.
                 </h2>
@@ -1021,132 +1113,7 @@ export const ResponsesPage: React.FC = () => {
                 </Link>
               </div>
             ) : (
-          <>
-            {/* Charts Grid */}
-            <section className="grid lg:grid-cols-3 gap-6">
-              <div className="ql-card p-5 space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Score Distribution
-                </h2>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={scoreDistributionData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                      <XAxis dataKey="band" tick={{ fontSize: 11, fill: tickColor }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: tickColor }} />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Bar
-                        dataKey="count"
-                        name="Students"
-                        fill={scoreBarFill}
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="ql-card p-5 space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Per-Question Accuracy (%)
-                </h2>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={questionAccuracyData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: tickColor }} />
-                      <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: tickColor }} />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Bar
-                        dataKey="accuracy"
-                        name="Correct %"
-                        fill="#10b981"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="ql-card p-5 space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Submissions Over Time
-                </h2>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={submissionsOverTimeData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: tickColor }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: tickColor }} />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Line
-                        type="monotone"
-                        dataKey="count"
-                        name="Submissions"
-                        stroke="#3b82f6"
-                        strokeWidth={2}
-                        dot={{ r: 3 }}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </section>
-
-            {/* Leaderboard (Top 10) */}
-            <section className="ql-card p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Leaderboard (Top 10)
-                  </h2>
-                </div>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={anonymizeLeaderboard}
-                    onChange={(e) => setAnonymizeLeaderboard(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600"
-                  />
-                  Anonymize names
-                </label>
-              </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {leaderboard.map((item, idx) => {
-                  const displayName = anonymizeLeaderboard
-                    ? `Student ${idx + 1}`
-                    : item.respondentDetails?.full_name || item.email;
-                  return (
-                    <Link
-                      key={item.id}
-                      to={`/quiz/${quiz.id}/responses/${item.id}`}
-                      className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                          #{idx + 1}
-                        </p>
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                          {displayName}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                          {item.score}
-                        </p>
-                        <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                          {item.percentage}%
-                        </p>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Search, Filters & Table */}
-            <section className="ql-card overflow-hidden">
+            <section className="ql-card overflow-hidden min-w-0">
               <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
@@ -1482,9 +1449,315 @@ export const ResponsesPage: React.FC = () => {
                 loadMoreStep={DEFAULT_LOAD_MORE_STEP}
               />
             </section>
-          </>
             )}
-          </>
+
+            {/* 3. View Switch Section at Bottom: Summary Values + 2x2 Graphs */}
+            <section className="space-y-4">
+              {/* Filter Chips */}
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="Summary metric filter"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'total', label: 'Total' },
+                    { id: 'average', label: 'Average' },
+                    { id: 'highest', label: 'Highest' },
+                    { id: 'passRate', label: 'Pass Rate' },
+                    { id: 'today', label: 'Today' },
+                  ] as const
+                ).map((chip) => {
+                  const selected = summaryFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSummaryFilter(chip.id)}
+                      className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium border transition-colors ${
+                        selected
+                          ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                          : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* One Summary Box */}
+              <div className="ql-card p-4 sm:p-5">
+                {summaryFilter === 'all' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Total Responses
+                      </p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        {summary.total}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Average Score
+                      </p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        {summary.avgScore}
+                        <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                          {' '}
+                          / {summary.maxPossible}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Highest Score
+                      </p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        {summary.maxScore}
+                        <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                          {' '}
+                          / {summary.maxPossible}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Pass Rate (&ge;{quiz.passPercent}%)
+                      </p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        {summary.passRate}%
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Responses Today
+                      </p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        {summary.todayCount}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 py-1">
+                    {summaryFilter === 'total' && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          Total Responses
+                        </p>
+                        <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {summary.total}
+                        </p>
+                      </>
+                    )}
+                    {summaryFilter === 'average' && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          Average Score
+                        </p>
+                        <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {summary.avgScore}
+                          <span className="text-lg font-normal text-slate-500 dark:text-slate-400">
+                            {' '}
+                            / {summary.maxPossible}
+                          </span>
+                        </p>
+                      </>
+                    )}
+                    {summaryFilter === 'highest' && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          Highest Score
+                        </p>
+                        <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {summary.maxScore}
+                          <span className="text-lg font-normal text-slate-500 dark:text-slate-400">
+                            {' '}
+                            / {summary.maxPossible}
+                          </span>
+                        </p>
+                      </>
+                    )}
+                    {summaryFilter === 'passRate' && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          Pass Rate (&ge;{quiz.passPercent}%)
+                        </p>
+                        <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {summary.passRate}%
+                        </p>
+                      </>
+                    )}
+                    {summaryFilter === 'today' && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          Responses Today
+                        </p>
+                        <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {summary.todayCount}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 2 x 2 Graphs Grid (preserved on phones) */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-5">
+                <div className="ql-card p-2.5 sm:p-4 space-y-2 min-w-0 overflow-hidden">
+                  <h2 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    Score Distribution
+                  </h2>
+                  <div className="h-[160px] sm:h-[200px] w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={scoreDistributionData}
+                        margin={{ top: 6, right: 6, left: -10, bottom: 2 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                        <XAxis
+                          dataKey="band"
+                          tick={{ fontSize: 10, fill: tickColor }}
+                          interval="preserveStartEnd"
+                        />
+                        <YAxis
+                          width={30}
+                          allowDecimals={false}
+                          tick={{ fontSize: 10, fill: tickColor }}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} />
+                        <Bar
+                          dataKey="count"
+                          name="Students"
+                          fill={scoreBarFill}
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="ql-card p-2.5 sm:p-4 space-y-2 min-w-0 overflow-hidden">
+                  <h2 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    Per-Question Accuracy
+                  </h2>
+                  <div className="h-[160px] sm:h-[200px] w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={questionAccuracyData}
+                        margin={{ top: 6, right: 6, left: -10, bottom: 2 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 10, fill: tickColor }}
+                          interval="preserveStartEnd"
+                        />
+                        <YAxis
+                          width={34}
+                          domain={[0, 100]}
+                          tick={{ fontSize: 10, fill: tickColor }}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} />
+                        <Bar
+                          dataKey="accuracy"
+                          name="Correct %"
+                          fill="#10b981"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="ql-card p-2.5 sm:p-4 space-y-2 min-w-0 overflow-hidden">
+                  <h2 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    Submissions Over Time
+                  </h2>
+                  <div className="h-[160px] sm:h-[200px] w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={submissionsOverTimeData}
+                        margin={{ top: 6, right: 8, left: -10, bottom: 2 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 10, fill: tickColor }}
+                          interval="preserveStartEnd"
+                        />
+                        <YAxis
+                          width={30}
+                          allowDecimals={false}
+                          tick={{ fontSize: 10, fill: tickColor }}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} />
+                        <Line
+                          type="monotone"
+                          dataKey="count"
+                          name="Submissions"
+                          stroke="#3b82f6"
+                          strokeWidth={2}
+                          dot={{ r: 2.5 }}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="ql-card p-2.5 sm:p-4 space-y-2 min-w-0 overflow-hidden flex flex-col">
+                  <h2 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    Pass vs Fail
+                  </h2>
+                  <div className="h-[160px] sm:h-[200px] w-full min-w-0 flex flex-col">
+                    {responses.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-[11px] text-slate-500 dark:text-slate-400">
+                        No submissions yet
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex-1 min-h-0">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={passFailData}
+                                dataKey="count"
+                                nameKey="name"
+                                cx="50%"
+                                cy="50%"
+                                innerRadius="42%"
+                                outerRadius="74%"
+                                paddingAngle={2}
+                                stroke="none"
+                              >
+                                {passFailData.map((entry) => (
+                                  <Cell key={entry.name} fill={entry.fill} />
+                                ))}
+                              </Pie>
+                              <Tooltip contentStyle={tooltipStyle} />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                            Pass: {passFailData[0].count}
+                          </span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                            Fail: {passFailData[1].count}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
         )}
       </main>
     </div>

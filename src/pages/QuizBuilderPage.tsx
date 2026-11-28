@@ -14,6 +14,7 @@ import {
   EyeOff,
   Italic,
   MessageSquare,
+  MoreVertical,
   Plus,
   Rocket,
   RotateCcw,
@@ -25,6 +26,7 @@ import {
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { ImageFieldControl } from '../components/ImageFieldControl';
 import { Navbar } from '../components/Navbar';
+import { DateTimeSplitInput, NumericInput } from '../components/NumericInput';
 import { OwnerBackButton } from '../components/OwnerBackButton';
 import { PainterlyBackground } from '../components/PainterlyBackground';
 import { SafeImage } from '../components/SafeImage';
@@ -42,6 +44,7 @@ import {
   MAX_QUIZ_RULES_LENGTH,
   publishQuiz,
   saveQuizDraft,
+  updateQuizStatus,
 } from '../firebase/quizService';
 import {
   EditableQuestion,
@@ -221,10 +224,56 @@ export const QuizBuilderPage: React.FC = () => {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
+  const [autosaveTick, setAutosaveTick] = useState(0);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
+  const commitRegistryRef = useRef<Map<string, () => number | string>>(new Map());
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
   const previewPalette = useMemo(() => getVisitArtPalette(), []);
   const emptyTitleFallbackSlug = useMemo(() => slugifyTitle(''), []);
+
+  const registerNumericCommit = useCallback(
+    (key: string, fn: (() => number) | null) => {
+      if (fn) {
+        commitRegistryRef.current.set(key, fn);
+      } else {
+        commitRegistryRef.current.delete(key);
+      }
+    },
+    []
+  );
+
+  const registerDateTimeCommit = useCallback(
+    (key: string, fn: (() => string) | null) => {
+      if (fn) {
+        commitRegistryRef.current.set(key, fn);
+      } else {
+        commitRegistryRef.current.delete(key);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [headerMenuOpen]);
 
   const liveShortPreviewSlug = useMemo(() => {
     if (quizMeta?.slugCustomized && quizMeta.slug) {
@@ -329,6 +378,40 @@ export const QuizBuilderPage: React.FC = () => {
 
   const performSave = useCallback(async () => {
     if (!quizId || !quizMeta || !user || isUploadingImages) return;
+
+    const committedValues = new Map<string, number | string>();
+    commitRegistryRef.current.forEach((fn, key) => {
+      committedValues.set(key, fn());
+    });
+
+    const effectiveStartAtStr = committedValues.has('startAtStr')
+      ? String(committedValues.get('startAtStr'))
+      : startAtStr;
+    const effectiveEndAtStr = committedValues.has('endAtStr')
+      ? String(committedValues.get('endAtStr'))
+      : endAtStr;
+    const effectiveTimeLimitMinutes = committedValues.has('timeLimitMinutes')
+      ? Number(committedValues.get('timeLimitMinutes'))
+      : timeLimitMinutes;
+    const effectivePassPercent = committedValues.has('passPercent')
+      ? Number(committedValues.get('passPercent'))
+      : passPercent;
+    const effectiveQuestions = questions.map((q) => {
+      const ptsKey = `q:${q.id}:points`;
+      const negKey = `q:${q.id}:negativePoints`;
+      const tlKey = `q:${q.id}:timeLimitSeconds`;
+      return {
+        ...q,
+        points: committedValues.has(ptsKey) ? Number(committedValues.get(ptsKey)) : q.points,
+        negativePoints: committedValues.has(negKey)
+          ? Number(committedValues.get(negKey))
+          : q.negativePoints,
+        timeLimitSeconds: committedValues.has(tlKey)
+          ? Number(committedValues.get(tlKey))
+          : q.timeLimitSeconds,
+      };
+    });
+
     setSaveStatus('saving');
     setSaveError(null);
     try {
@@ -340,9 +423,9 @@ export const QuizBuilderPage: React.FC = () => {
           welcomeMessage,
           thankYouMessage,
           resultMessage,
-          startAt: fromDateTimeLocalValue(startAtStr),
-          endAt: fromDateTimeLocalValue(endAtStr),
-          timeLimitMinutes,
+          startAt: fromDateTimeLocalValue(effectiveStartAtStr),
+          endAt: fromDateTimeLocalValue(effectiveEndAtStr),
+          timeLimitMinutes: effectiveTimeLimitMinutes,
           attemptLimitPerEmail,
           shuffleQuestions,
           shuffleOptions,
@@ -356,13 +439,13 @@ export const QuizBuilderPage: React.FC = () => {
           showOrganisers,
           whatsappGroupUrl,
           organisers: organisers.map(({ localId: _localId, ...rest }) => rest),
-          passPercent,
+          passPercent: effectivePassPercent,
           accessCodeHash,
           theme,
           feedbackConfig,
           tabSwitchTracking,
         },
-        questions,
+        effectiveQuestions,
         formFields,
         {
           ownerId: user.uid,
@@ -417,14 +500,25 @@ export const QuizBuilderPage: React.FC = () => {
     feedbackQuestions,
   ]);
 
-  // Autosave every 2.5 seconds after edits (paused while images are uploading)
+  // Autosave every 2.5 seconds after edits (paused while images are uploading or numeric/time field is focused)
   useEffect(() => {
     if (!isDirty || !initializedRef.current || isUploadingImages) return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (
+      activeEl?.getAttribute('data-numeric-input') === 'true' ||
+      activeEl?.getAttribute('data-datetime-input') === 'true'
+    ) {
+      const onBlurResume = () => {
+        setAutosaveTick((t) => t + 1);
+      };
+      activeEl.addEventListener('blur', onBlurResume, { once: true });
+      return () => activeEl.removeEventListener('blur', onBlurResume);
+    }
     const timer = setTimeout(() => {
       performSave();
     }, 2500);
     return () => clearTimeout(timer);
-  }, [isDirty, isUploadingImages, performSave]);
+  }, [isDirty, isUploadingImages, performSave, autosaveTick]);
 
   const validationIssues = useMemo(() => {
     const issues: Array<{ message: string; tab: BuilderTab }> = [];
@@ -1017,10 +1111,30 @@ export const QuizBuilderPage: React.FC = () => {
     setPublishing(true);
     try {
       await performSave();
-      await publishQuiz(quizId, user.uid, quizMeta?.slug);
+      const publishedSlug = await publishQuiz(quizId, user.uid, quizMeta?.slug);
+      setQuizMeta((prev) =>
+        prev ? { ...prev, status: 'published', slug: publishedSlug || prev.slug } : prev
+      );
       navigate(`/quiz/${quizId}/share`);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Unable to publish quiz.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleUnpublish = async () => {
+    if (!quizId || !user || publishing || isUploadingImages) return;
+    setPublishing(true);
+    setSaveError(null);
+    try {
+      if (isDirty) {
+        await performSave();
+      }
+      await updateQuizStatus(quizId, 'draft');
+      setQuizMeta((prev) => (prev ? { ...prev, status: 'draft' } : prev));
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to unpublish quiz.');
     } finally {
       setPublishing(false);
     }
@@ -1078,8 +1192,8 @@ export const QuizBuilderPage: React.FC = () => {
 
       {/* Builder Toolbar */}
       <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 sticky top-14 sm:top-16 z-20 transition-colors">
-        <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <OwnerBackButton />
             <h1 className="text-base font-semibold text-slate-900 dark:text-white truncate min-w-0">
               {title || 'Untitled Quiz'}
@@ -1093,49 +1207,90 @@ export const QuizBuilderPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+          <div className="relative shrink-0" ref={headerMenuRef}>
             <button
               type="button"
-              onClick={performSave}
-              disabled={saveStatus === 'saving' || isUploadingImages}
-              className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+              onClick={() => setHeaderMenuOpen((prev) => !prev)}
+              aria-expanded={headerMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Quiz actions menu"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
-              <Save className="w-3.5 h-3.5" />
-              {isUploadingImages ? 'Uploading...' : 'Save'}
+              <MoreVertical className="w-5 h-5" />
             </button>
-            <button
-              type="button"
-              onClick={handlePreview}
-              disabled={isUploadingImages}
-              className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              Preview
-            </button>
-            {quizMeta.status === 'published' && quizMeta.slug ? (
-              <button
-                type="button"
-                onClick={handleOpenShare}
-                disabled={isUploadingImages}
-                className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+
+            {headerMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Quiz actions"
+                className="absolute right-0 top-12 w-52 max-w-[calc(100vw-2rem)] ql-card py-1.5 z-50"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                Share & Status
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handlePublish}
-                disabled={publishing || isUploadingImages}
-                className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
-              >
-                {publishing ? (
-                  <InlineSpinner className="w-3.5 h-3.5" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={saveStatus === 'saving' || isUploadingImages}
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    performSave();
+                  }}
+                  className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors text-left"
+                >
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span>{isUploadingImages ? 'Uploading...' : 'Save'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isUploadingImages}
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    handlePreview();
+                  }}
+                  className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors text-left"
+                >
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span>Preview</span>
+                </button>
+
+                {quizMeta.status === 'published' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={publishing || isUploadingImages}
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      handleUnpublish();
+                    }}
+                    className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50 transition-colors text-left"
+                  >
+                    {publishing ? (
+                      <InlineSpinner className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <EyeOff className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>Unpublish</span>
+                  </button>
                 ) : (
-                  <Rocket className="w-3.5 h-3.5" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={publishing || isUploadingImages}
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      handlePublish();
+                    }}
+                    className="w-full px-4 py-2.5 min-h-[44px] flex items-center gap-2.5 text-sm font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:opacity-50 transition-colors text-left"
+                  >
+                    {publishing ? (
+                      <InlineSpinner className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Rocket className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>Publish</span>
+                  </button>
                 )}
-                Publish
-              </button>
+              </div>
             )}
           </div>
         </div>
@@ -1324,37 +1479,47 @@ export const QuizBuilderPage: React.FC = () => {
             <div className="pt-6 border-t border-slate-200 dark:border-slate-800 grid sm:grid-cols-2 gap-4">
               <div>
                 <label
-                  htmlFor="quiz-start"
+                  htmlFor="quiz-start-date"
                   className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                 >
-                  Start Date & Time (optional)
+                  Start Date &amp; Time (optional)
                 </label>
-                <input
-                  id="quiz-start"
-                  type="datetime-local"
+                <DateTimeSplitInput
+                  dateId="quiz-start-date"
+                  timeId="quiz-start-time"
+                  labelPrefix="Start"
                   value={startAtStr}
-                  onChange={(e) => {
-                    setStartAtStr(e.target.value);
+                  defaultTime="00:00"
+                  onChangeRaw={markDirty}
+                  onCommit={(nextVal) => {
+                    setStartAtStr(nextVal);
                     markDirty();
                   }}
+                  registerCommit={registerDateTimeCommit}
+                  commitKey="startAtStr"
                   className={inputClass}
                 />
               </div>
               <div>
                 <label
-                  htmlFor="quiz-end"
+                  htmlFor="quiz-end-date"
                   className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                 >
-                  End Date & Time (optional)
+                  End Date &amp; Time (optional)
                 </label>
-                <input
-                  id="quiz-end"
-                  type="datetime-local"
+                <DateTimeSplitInput
+                  dateId="quiz-end-date"
+                  timeId="quiz-end-time"
+                  labelPrefix="End"
                   value={endAtStr}
-                  onChange={(e) => {
-                    setEndAtStr(e.target.value);
+                  defaultTime="23:59"
+                  onChangeRaw={markDirty}
+                  onCommit={(nextVal) => {
+                    setEndAtStr(nextVal);
                     markDirty();
                   }}
+                  registerCommit={registerDateTimeCommit}
+                  commitKey="endAtStr"
                   className={inputClass}
                 />
               </div>
@@ -1532,53 +1697,74 @@ export const QuizBuilderPage: React.FC = () => {
 
                     <div className="grid sm:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        <label
+                          htmlFor={`question-points-${q.id}`}
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
                           Points
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
+                          id={`question-points-${q.id}`}
+                          ariaLabel={`Question ${qIdx + 1} points`}
+                          value={q.points}
                           min={0}
                           max={1000}
-                          step="0.5"
-                          value={q.points}
-                          onChange={(e) =>
-                            handleUpdateQuestion(qIdx, { points: Number(e.target.value) || 0 })
-                          }
+                          step={0.5}
+                          defaultValue={0}
+                          allowDecimal
+                          onChangeRaw={markDirty}
+                          onCommit={(nextVal) => handleUpdateQuestion(qIdx, { points: nextVal })}
+                          registerCommit={registerNumericCommit}
+                          commitKey={`q:${q.id}:points`}
                           className={`${smallInputClass} tabular-nums`}
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        <label
+                          htmlFor={`question-neg-points-${q.id}`}
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
                           Negative Points
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
+                          id={`question-neg-points-${q.id}`}
+                          ariaLabel={`Question ${qIdx + 1} negative points`}
+                          value={q.negativePoints}
                           min={0}
                           max={1000}
-                          step="0.25"
-                          value={q.negativePoints}
-                          onChange={(e) =>
-                            handleUpdateQuestion(qIdx, {
-                              negativePoints: Number(e.target.value) || 0,
-                            })
+                          step={0.25}
+                          defaultValue={0}
+                          allowDecimal
+                          onChangeRaw={markDirty}
+                          onCommit={(nextVal) =>
+                            handleUpdateQuestion(qIdx, { negativePoints: nextVal })
                           }
+                          registerCommit={registerNumericCommit}
+                          commitKey={`q:${q.id}:negativePoints`}
                           className={`${smallInputClass} tabular-nums`}
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        <label
+                          htmlFor={`question-time-${q.id}`}
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
                           Time Limit (sec, opt.)
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
+                          id={`question-time-${q.id}`}
+                          ariaLabel={`Question ${qIdx + 1} time limit in seconds`}
+                          value={q.timeLimitSeconds}
                           min={0}
                           max={3600}
-                          value={q.timeLimitSeconds}
-                          onChange={(e) =>
-                            handleUpdateQuestion(qIdx, {
-                              timeLimitSeconds: Number(e.target.value) || 0,
-                            })
+                          step={1}
+                          defaultValue={0}
+                          onChangeRaw={markDirty}
+                          onCommit={(nextVal) =>
+                            handleUpdateQuestion(qIdx, { timeLimitSeconds: nextVal })
                           }
+                          registerCommit={registerNumericCommit}
+                          commitKey={`q:${q.id}:timeLimitSeconds`}
                           className={`${smallInputClass} tabular-nums`}
                         />
                       </div>
@@ -1954,7 +2140,7 @@ export const QuizBuilderPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
-                    htmlFor="settings-start-at"
+                    htmlFor="settings-start-date"
                     className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
                   >
                     Start date &amp; time
@@ -1962,20 +2148,25 @@ export const QuizBuilderPage: React.FC = () => {
                   <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
                     Leave blank to let students start immediately.
                   </p>
-                  <input
-                    id="settings-start-at"
-                    type="datetime-local"
+                  <DateTimeSplitInput
+                    dateId="settings-start-date"
+                    timeId="settings-start-time"
+                    labelPrefix="Start"
                     value={startAtStr}
-                    onChange={(e) => {
-                      setStartAtStr(e.target.value);
+                    defaultTime="00:00"
+                    onChangeRaw={markDirty}
+                    onCommit={(nextVal) => {
+                      setStartAtStr(nextVal);
                       markDirty();
                     }}
+                    registerCommit={registerDateTimeCommit}
+                    commitKey="startAtStr"
                     className={inputClass}
                   />
                 </div>
                 <div>
                   <label
-                    htmlFor="settings-end-at"
+                    htmlFor="settings-end-date"
                     className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
                   >
                     End date &amp; time
@@ -1983,14 +2174,19 @@ export const QuizBuilderPage: React.FC = () => {
                   <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
                     Leave blank to keep the quiz open until you close it.
                   </p>
-                  <input
-                    id="settings-end-at"
-                    type="datetime-local"
+                  <DateTimeSplitInput
+                    dateId="settings-end-date"
+                    timeId="settings-end-time"
+                    labelPrefix="End"
                     value={endAtStr}
-                    onChange={(e) => {
-                      setEndAtStr(e.target.value);
+                    defaultTime="23:59"
+                    onChangeRaw={markDirty}
+                    onCommit={(nextVal) => {
+                      setEndAtStr(nextVal);
                       markDirty();
                     }}
+                    registerCommit={registerDateTimeCommit}
+                    commitKey="endAtStr"
                     className={inputClass}
                   />
                 </div>
@@ -2037,19 +2233,21 @@ export const QuizBuilderPage: React.FC = () => {
                     <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                       {timeLimitMinutes === 0 ? 'No limit' : `${timeLimitMinutes} min`}
                     </span>
-                    <input
+                    <NumericInput
                       id="setting-time"
-                      aria-label="Time limit in minutes"
-                      type="number"
+                      ariaLabel="Time limit in minutes"
+                      value={timeLimitMinutes}
                       min={0}
                       max={1440}
-                      value={timeLimitMinutes}
-                      onChange={(e) => {
-                        setTimeLimitMinutes(
-                          Math.min(1440, Math.max(0, Number(e.target.value) || 0))
-                        );
+                      step={1}
+                      defaultValue={0}
+                      onChangeRaw={markDirty}
+                      onCommit={(nextVal) => {
+                        setTimeLimitMinutes(nextVal);
                         markDirty();
                       }}
+                      registerCommit={registerNumericCommit}
+                      commitKey="timeLimitMinutes"
                       className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
@@ -2244,17 +2442,21 @@ export const QuizBuilderPage: React.FC = () => {
                     <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                       {passPercent}%
                     </span>
-                    <input
+                    <NumericInput
                       id="setting-pass"
-                      aria-label="Pass mark percentage"
-                      type="number"
+                      ariaLabel="Pass mark percentage"
+                      value={passPercent}
                       min={0}
                       max={100}
-                      value={passPercent}
-                      onChange={(e) => {
-                        setPassPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)));
+                      step={1}
+                      defaultValue={0}
+                      onChangeRaw={markDirty}
+                      onCommit={(nextVal) => {
+                        setPassPercent(nextVal);
                         markDirty();
                       }}
+                      registerCommit={registerNumericCommit}
+                      commitKey="passPercent"
                       className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>

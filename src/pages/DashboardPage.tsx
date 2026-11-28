@@ -238,15 +238,6 @@ export const DashboardPage: React.FC = () => {
                 link.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleCreateQuiz}
-              disabled={creating}
-              className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold"
-            >
-              {creating ? <InlineSpinner /> : <Plus className="w-4 h-4" />}
-              Create new quiz
-            </button>
           </div>
         ) : (
           <div className="ql-card overflow-hidden">
