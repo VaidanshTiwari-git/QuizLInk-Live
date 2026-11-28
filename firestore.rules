@@ -170,7 +170,8 @@ service cloud.firestore {
           'ownerId', 'title', 'description', 'welcomeMessage', 'thankYouMessage',
           'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
           'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
-          'showScoreImmediately', 'showAnswersAfterSubmit', 'passPercent',
+          'showScoreImmediately', 'showAnswersAfterSubmit', 'showLeaderboard',
+          'anonymizeLeaderboard', 'privacyNotice', 'passPercent',
           'accessCodeHash', 'theme', 'feedbackConfig', 'slug', 'slugCustomized',
           'status', 'tabSwitchTracking', 'responseCount', 'createdAt', 'updatedAt'
         ])
@@ -188,6 +189,9 @@ service cloud.firestore {
         && data.shuffleOptions is bool
         && data.showScoreImmediately is bool
         && data.showAnswersAfterSubmit is bool
+        && (!('showLeaderboard' in data) || data.showLeaderboard is bool)
+        && (!('anonymizeLeaderboard' in data) || data.anonymizeLeaderboard is bool)
+        && (!('privacyNotice' in data) || (data.privacyNotice is string && data.privacyNotice.size() <= 1000))
         && data.passPercent is number && data.passPercent >= 0 && data.passPercent <= 100
         && data.accessCodeHash is string && data.accessCodeHash.size() <= 128
         && isValidTheme(data.theme)
@@ -211,7 +215,7 @@ service cloud.firestore {
           'imageUrl', 'position', 'publicOptions'
         ])
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
-        && data.type in ['single', 'multiple', 'truefalse', 'short']
+        && data.type in ['single', 'multiple', 'truefalse', 'short', 'truths_lie']
         && data.points is number && data.points >= 0 && data.points <= 1000
         && data.negativePoints is number && data.negativePoints >= 0 && data.negativePoints <= 1000
         && data.timeLimitSeconds is number && data.timeLimitSeconds >= 0 && data.timeLimitSeconds <= 3600
@@ -233,7 +237,7 @@ service cloud.firestore {
     function isValidAnswerKey(data) {
       return data.keys().hasAll(['type', 'correctOptionIds', 'correctText'])
         && data.keys().hasOnly(['type', 'correctOptionIds', 'correctText'])
-        && data.type in ['single', 'multiple', 'truefalse', 'short']
+        && data.type in ['single', 'multiple', 'truefalse', 'short', 'truths_lie']
         && data.correctOptionIds is list && data.correctOptionIds.size() <= 20
         && (data.correctOptionIds.size() == 0 || data.correctOptionIds[0] is string)
         && data.correctText is string && data.correctText.size() <= 500;
@@ -427,7 +431,8 @@ service cloud.firestore {
             'title', 'description', 'welcomeMessage', 'thankYouMessage',
             'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
             'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
-            'showScoreImmediately', 'showAnswersAfterSubmit', 'passPercent',
+            'showScoreImmediately', 'showAnswersAfterSubmit', 'showLeaderboard',
+            'anonymizeLeaderboard', 'privacyNotice', 'passPercent',
             'accessCodeHash', 'theme', 'feedbackConfig', 'tabSwitchTracking', 'updatedAt'
           ])
           // Action 2: Publish, pause, resume, close, or update custom slug

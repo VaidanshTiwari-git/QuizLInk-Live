@@ -53,6 +53,10 @@ export function buildExportDataset(
             ? ans.selectedOptionIds.map((id) => optMap.get(id) || id).join(', ')
             : 'No answer';
       }
+      if (q.type === 'truths_lie') {
+        const status = ans.isCorrect ? 'Picked the lie — Correct' : 'Picked a truth — Incorrect';
+        return `${chosen} (${status})`;
+      }
       return `${chosen} (${ans.isCorrect ? 'Correct' : 'Incorrect'})`;
     });
 

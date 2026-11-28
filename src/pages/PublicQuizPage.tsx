@@ -24,6 +24,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
   checkEmailAttemptLocked,
+  DEFAULT_PRIVACY_NOTICE,
   getOwnerPreviewQuiz,
   getPublicQuizBySlug,
   gradePreviewLocally,
@@ -382,7 +383,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         }
 
         if (loaded.redirectToSlug && loaded.redirectToSlug !== slug) {
-          navigate(`/q/${loaded.redirectToSlug}`, { replace: true });
+          navigate(`/${loaded.redirectToSlug}`, { replace: true });
           return;
         }
 
@@ -822,7 +823,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   if (stage === 'loading') {
     return (
       <div className="min-h-screen relative flex items-center justify-center px-4">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey="quiz-loading" />
         <FullPageSpinner label="Loading quiz..." />
       </div>
     );
@@ -831,8 +832,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   if (stage === 'unavailable' || !quiz) {
     return (
       <div className="min-h-screen relative flex items-center justify-center p-4 sm:p-6">
-        <PainterlyBackground />
-        <div className="w-full max-w-full sm:max-w-md bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-lg">
+        <PainterlyBackground transitionKey="quiz-unavailable" />
+        <div className="w-full max-w-full sm:max-w-md ql-card p-6 sm:p-8 text-center space-y-4 ql-page-enter">
           <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center mx-auto">
             {unavailableTitle.toLowerCase().includes('paused') ? (
               <PauseCircle className="w-6 h-6 text-amber-600" />
@@ -848,7 +849,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
           </p>
           <Link
             to="/"
-            className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+            className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-semibold"
           >
             Go to QuizLink
           </Link>
@@ -884,6 +885,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       style={{ fontFamily: fontFamilyCss }}
     >
       <PainterlyBackground
+        transitionKey={`quiz-${quiz.id}-${stage}-${stage === 'quiz' ? currentIdx : 'view'}`}
         artworkUrl={hasBgImg ? selectedArtworkUrl : ''}
         onArtworkError={() => setBgImgFailed(true)}
         useDarkOverlay={isLightText}
@@ -967,9 +969,13 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
           stage === 'quiz' && isQuizBlurred ? 'blur-xl pointer-events-none select-none' : ''
         }`}
       >
-        {/* Quiz Brand Header (Banner + Logo) */}
-        {(quiz.theme.bannerUrl || quiz.theme.logoUrl) && stage !== 'result' && (
-          <div
+        {/* STAGE: ACCESS CODE */}
+        {stage === 'access_code' && (
+          <motion.form
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
+            onSubmit={handleVerifyAccessCode}
             className={`rounded-2xl border overflow-hidden ${cardSurfaceClass}`}
             style={cardSurfaceStyle}
           >
@@ -977,126 +983,139 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
               <SafeImage
                 src={quiz.theme.bannerUrl}
                 alt={`${quiz.title} banner`}
-                className="w-full h-36 sm:h-48 object-cover"
+                className="w-full aspect-video sm:aspect-[16/6] object-cover object-center block"
               />
             )}
-            {quiz.theme.logoUrl && (
-              <div className="p-4 flex items-center gap-3">
-                <SafeImage
-                  src={quiz.theme.logoUrl}
-                  alt={`${quiz.title} logo`}
-                  className="w-12 h-12 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
+
+            <div className="p-5 sm:p-8 space-y-5">
+              <div className="flex flex-col min-[360px]:flex-row min-[360px]:items-center gap-3 sm:gap-4">
+                {quiz.theme.logoUrl ? (
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/95 border border-slate-200/80 p-1.5 sm:p-2 shrink-0 flex items-center justify-center shadow-xs">
+                    <SafeImage
+                      src={quiz.theme.logoUrl}
+                      alt={`${quiz.title} logo`}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: buttonColor, color: buttonTextColor }}
+                  >
+                    <Lock className="w-5 h-5" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h1 className="wrap-anywhere" style={titleStyle}>
+                    {quiz.title}
+                  </h1>
+                  <p className="text-xs opacity-75">Access code required to continue</p>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="access-code-field" className="block text-sm font-medium mb-1.5">
+                  Enter Access Code
+                </label>
+                <input
+                  id="access-code-field"
+                  type="text"
+                  required
+                  value={accessCodeInput}
+                  onChange={(e) => setAccessCodeInput(e.target.value)}
+                  placeholder="Enter code provided by organizer"
+                  className="w-full px-4 py-3 min-h-[48px] text-base bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
-                <span className="font-bold text-lg truncate min-w-0">{quiz.title}</span>
               </div>
-            )}
-          </div>
-        )}
 
-        {/* STAGE: ACCESS CODE */}
-        {stage === 'access_code' && (
-          <form
-            onSubmit={handleVerifyAccessCode}
-            className={`rounded-2xl border p-5 sm:p-8 space-y-5 ${cardSurfaceClass}`}
-            style={cardSurfaceStyle}
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: buttonColor, color: buttonTextColor }}
+              {accessCodeError && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 wrap-anywhere"
+                >
+                  {accessCodeError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3.5 min-h-[48px] rounded-xl text-sm font-semibold shadow-sm transition-all duration-200 active:scale-[0.98] hover:opacity-95"
+                style={{
+                  backgroundColor: buttonColor,
+                  color: buttonTextColor,
+                  fontFamily: fontFamilyCss,
+                }}
               >
-                <Lock className="w-5 h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h1 className="wrap-anywhere" style={titleStyle}>
-                  {quiz.title}
-                </h1>
-                <p className="text-xs opacity-75">Access code required to continue</p>
-              </div>
+                Continue
+              </button>
             </div>
-
-            <div>
-              <label htmlFor="access-code-field" className="block text-sm font-medium mb-1.5">
-                Enter Access Code
-              </label>
-              <input
-                id="access-code-field"
-                type="text"
-                required
-                value={accessCodeInput}
-                onChange={(e) => setAccessCodeInput(e.target.value)}
-                placeholder="Enter code provided by organizer"
-                className="w-full px-4 py-3 min-h-[48px] text-base bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
-              />
-            </div>
-
-            {accessCodeError && (
-              <p
-                role="alert"
-                className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 wrap-anywhere"
-              >
-                {accessCodeError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              className="w-full py-3.5 min-h-[48px] rounded-xl text-sm font-semibold transition-transform active:scale-[0.99] hover:opacity-95"
-              style={{
-                backgroundColor: buttonColor,
-                color: buttonTextColor,
-                fontFamily: fontFamilyCss,
-              }}
-            >
-              Continue
-            </button>
-          </form>
+          </motion.form>
         )}
 
         {/* STAGE: ENTRY / START SCREEN */}
         {stage === 'entry' && (
           <motion.form
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
             onSubmit={handleStartQuiz}
             noValidate
-            className={`rounded-2xl border p-5 sm:p-8 space-y-6 ${cardSurfaceClass}`}
+            className={`rounded-2xl border overflow-hidden ${cardSurfaceClass}`}
             style={cardSurfaceStyle}
           >
-            <div className="space-y-3 border-b pb-5" style={dividerStyle}>
-              {quiz.theme.welcomeCoverUrl && (
-                <SafeImage
-                  src={quiz.theme.welcomeCoverUrl}
-                  alt={`${quiz.title} cover`}
-                  className="w-full max-h-56 object-cover rounded-xl mb-1"
-                />
-              )}
-              <h1 className="wrap-anywhere" style={titleStyle}>
-                {quiz.title}
-              </h1>
-              {quiz.description && (
-                <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
-                  {quiz.description}
-                </p>
-              )}
-              {quiz.welcomeMessage && (
-                <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
-                  {quiz.welcomeMessage}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pt-2 opacity-75">
-                <span className="tabular-nums font-medium">{questions.length} questions</span>
-                {quiz.timeLimitMinutes > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums font-medium">
-                      {quiz.timeLimitMinutes} min time limit
-                    </span>
-                  </>
+            {quiz.theme.bannerUrl && (
+              <SafeImage
+                src={quiz.theme.bannerUrl}
+                alt={`${quiz.title} banner`}
+                className="w-full aspect-video sm:aspect-[16/6] object-cover object-center block"
+              />
+            )}
+
+            <div className="p-5 sm:p-8 space-y-6">
+              <div className="space-y-3 border-b pb-5" style={dividerStyle}>
+                {quiz.theme.welcomeCoverUrl && (
+                  <SafeImage
+                    src={quiz.theme.welcomeCoverUrl}
+                    alt={`${quiz.title} cover`}
+                    className="w-full max-w-full max-h-56 object-cover object-center rounded-xl mb-1"
+                  />
                 )}
+                <div className="flex flex-col min-[360px]:flex-row min-[360px]:items-center gap-3 sm:gap-4">
+                  {quiz.theme.logoUrl && (
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/95 border border-slate-200/80 p-1.5 sm:p-2 shrink-0 flex items-center justify-center shadow-xs">
+                      <SafeImage
+                        src={quiz.theme.logoUrl}
+                        alt={`${quiz.title} logo`}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  )}
+                  <h1 className="min-w-0 flex-1 wrap-anywhere" style={titleStyle}>
+                    {quiz.title}
+                  </h1>
+                </div>
+                {quiz.description && (
+                  <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
+                    {quiz.description}
+                  </p>
+                )}
+                {quiz.welcomeMessage && (
+                  <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
+                    {quiz.welcomeMessage}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pt-2 opacity-75">
+                  <span className="tabular-nums font-medium">{questions.length} questions</span>
+                  {quiz.timeLimitMinutes > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums font-medium">
+                        {quiz.timeLimitMinutes} min time limit
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
 
             <div className="space-y-4">
               {formFields.map((field) => {
@@ -1179,13 +1198,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold text-slate-900">Privacy &amp; Quiz Rules</p>
-                  <p className="mt-0.5">
-                    The details entered above and your quiz answers are collected and visible only to
-                    the quiz organizer. Once you press Next on a question, your answer is locked and
-                    cannot be changed.
-                  </p>
-                  <p className="mt-1.5 font-semibold text-slate-900">
-                    Screenshots and copying of this quiz are not allowed.
+                  <p className="mt-0.5 wrap-anywhere">
+                    {quiz.privacyNotice?.trim() || DEFAULT_PRIVACY_NOTICE}
                   </p>
                 </div>
               </div>
@@ -1214,44 +1228,68 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             >
               Start Quiz
             </button>
+            </div>
           </motion.form>
         )}
 
         {/* STAGE: FORWARD-ONLY QUIZ TAKING */}
         {stage === 'quiz' && currentQuestion && (
           <div className="space-y-4">
-            {/* Progress & Countdown Ring Header */}
+            {/* Progress & Countdown Ring Header (with optional Brand Banner + Logo) */}
             <div
-              className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${cardSurfaceClass}`}
+              className={`rounded-2xl border overflow-hidden ${cardSurfaceClass}`}
               style={cardSurfaceStyle}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
-                    Progress
-                  </span>
-                  <p className="text-sm sm:text-base font-bold tabular-nums">
-                    Question {currentIdx + 1} of {questions.length}
-                  </p>
+              {quiz.theme.bannerUrl && (
+                <SafeImage
+                  src={quiz.theme.bannerUrl}
+                  alt={`${quiz.title} banner`}
+                  className="w-full aspect-video sm:aspect-[16/6] object-cover object-center block"
+                />
+              )}
+              <div className="p-4 sm:p-5 space-y-3">
+                {quiz.theme.logoUrl && (
+                  <div className="flex flex-col min-[360px]:flex-row min-[360px]:items-center gap-3 pb-2 border-b" style={dividerStyle}>
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/95 border border-slate-200/80 p-1.5 sm:p-2 shrink-0 flex items-center justify-center shadow-xs">
+                      <SafeImage
+                        src={quiz.theme.logoUrl}
+                        alt={`${quiz.title} logo`}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <span className="min-w-0 flex-1 font-bold text-base sm:text-lg wrap-anywhere">
+                      {quiz.title}
+                    </span>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
+                      Progress
+                    </span>
+                    <p className="text-sm sm:text-base font-bold tabular-nums">
+                      Question {currentIdx + 1} of {questions.length}
+                    </p>
+                  </div>
+
+                  {remainingSeconds !== null && quiz.timeLimitMinutes > 0 && (
+                    <CountdownRingTimer
+                      remainingSeconds={remainingSeconds}
+                      totalSeconds={quiz.timeLimitMinutes * 60}
+                      textColor={textColor}
+                    />
+                  )}
                 </div>
 
-                {remainingSeconds !== null && quiz.timeLimitMinutes > 0 && (
-                  <CountdownRingTimer
-                    remainingSeconds={remainingSeconds}
-                    totalSeconds={quiz.timeLimitMinutes * 60}
-                    textColor={textColor}
+                <div className="w-full h-2.5 bg-slate-300/40 rounded-full overflow-hidden">
+                  <motion.div
+                    className="h-full rounded-full"
+                    initial={false}
+                    animate={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    style={{ backgroundColor: accentColor }}
                   />
-                )}
-              </div>
-
-              <div className="w-full h-2.5 bg-slate-300/40 rounded-full overflow-hidden">
-                <motion.div
-                  className="h-full rounded-full"
-                  initial={false}
-                  animate={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
-                  transition={{ duration: 0.35, ease: 'easeOut' }}
-                  style={{ backgroundColor: accentColor }}
-                />
+                </div>
               </div>
             </div>
 
@@ -1259,10 +1297,10 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             <AnimatePresence mode="wait">
               <motion.div
                 key={currentQuestion.id}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.3, ease: 'easeOut' }}
                 className={`rounded-2xl border p-5 sm:p-8 space-y-5 ${cardSurfaceClass}`}
                 style={cardSurfaceStyle}
               >
@@ -1272,6 +1310,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                       ? 'Select all that apply'
                       : currentQuestion.type === 'short'
                       ? 'Short text answer'
+                      : currentQuestion.type === 'truths_lie'
+                      ? 'Two truths and one lie'
                       : 'Select one option'}
                   </span>
                   <div className="flex flex-wrap items-center gap-3 tabular-nums">
@@ -1297,13 +1337,19 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   <SafeImage
                     src={currentQuestion.imageUrl}
                     alt={`Question ${currentIdx + 1}`}
-                    className="w-full max-h-64 rounded-xl object-contain bg-white/90 border border-slate-200/70"
+                    className="w-full max-w-full max-h-64 rounded-xl object-contain bg-white/90 border border-slate-200/70"
                   />
                 )}
 
                 <h2 className="wrap-anywhere" style={bodyStyle}>
                   {currentQuestion.text}
                 </h2>
+
+                {currentQuestion.type === 'truths_lie' && (
+                  <p className="text-sm font-semibold opacity-90">
+                    Pick the lie.
+                  </p>
+                )}
 
                 {currentQuestion.type === 'short' ? (
                   <input
@@ -1809,10 +1855,19 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                         <p>
                           Your answer:{' '}
                           <span className="font-medium text-slate-900">{item.userAnswerText}</span>
+                          {item.questionType === 'truths_lie' && (
+                            <span
+                              className={`ml-1.5 font-semibold ${
+                                item.isCorrect ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              ({item.isCorrect ? 'Picked the lie' : 'Picked a truth'})
+                            </span>
+                          )}
                         </p>
                         {!item.isCorrect && (
                           <p>
-                            Correct answer:{' '}
+                            {item.questionType === 'truths_lie' ? 'The lie:' : 'Correct answer:'}{' '}
                             <span className="font-medium text-emerald-700">
                               {item.correctAnswerText}
                             </span>

@@ -30,7 +30,7 @@ export function isSafeImageSource(url: string): boolean {
   return isSafeHttpUrl(trimmed);
 }
 
-export function normalizeImageUrl(rawUrl: string): string {
+export function normalizeImageUrl(rawUrl: string, depth = 0): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
   if (SAFE_RASTER_DATA_URL_REGEX.test(trimmed)) {
@@ -40,7 +40,31 @@ export function normalizeImageUrl(rawUrl: string): string {
 
   try {
     const parsed = new URL(trimmed);
-    if (parsed.hostname === 'drive.google.com') {
+    const host = parsed.hostname.toLowerCase();
+
+    // Extract direct image URL from Google Images /imgres?...&imgurl=... links
+    if (
+      depth < 2 &&
+      /^(?:[a-z0-9-]+\.)?google\.[a-z.]+$/i.test(host) &&
+      parsed.pathname.replace(/\/+$/, '') === '/imgres'
+    ) {
+      const rawImgParam = parsed.searchParams.get('imgurl');
+      if (rawImgParam) {
+        let candidate = rawImgParam.trim();
+        if (!isSafeHttpUrl(candidate) && /^https?%3A/i.test(candidate)) {
+          try {
+            candidate = decodeURIComponent(candidate).trim();
+          } catch {
+            // Leave candidate as-is if malformed encoding
+          }
+        }
+        if (isSafeHttpUrl(candidate)) {
+          return normalizeImageUrl(candidate, depth + 1);
+        }
+      }
+    }
+
+    if (host === 'drive.google.com') {
       // Handle /file/d/<ID>/view...
       const fileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
       if (fileMatch?.[1]) {

@@ -31,6 +31,9 @@
         "shuffleOptions": { "type": "boolean" },
         "showScoreImmediately": { "type": "boolean" },
         "showAnswersAfterSubmit": { "type": "boolean" },
+        "showLeaderboard": { "type": "boolean" },
+        "anonymizeLeaderboard": { "type": "boolean" },
+        "privacyNotice": { "type": "string", "maxLength": 1000 },
         "passPercent": { "type": "number" },
         "accessCodeHash": { "type": "string", "maxLength": 128 },
         "theme": {
@@ -91,7 +94,7 @@
       "type": "object",
       "properties": {
         "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
-        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short"] },
+        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short", "truths_lie"] },
         "points": { "type": "number" },
         "negativePoints": { "type": "number" },
         "timeLimitSeconds": { "type": "number" },
@@ -118,7 +121,7 @@
       "description": "Owner-only answer key for grading responses in the owner workspace",
       "type": "object",
       "properties": {
-        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short"] },
+        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short", "truths_lie"] },
         "correctOptionIds": { "type": "array" },
         "correctText": { "type": "string", "maxLength": 500 }
       },

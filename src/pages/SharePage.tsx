@@ -30,7 +30,16 @@ import {
   updateQuizStatus,
 } from '../firebase/quizService';
 import { QuizDoc, QuizStatus } from '../types/quiz';
-import { sanitizeSlugInput, validateCustomSlug } from '../utils/slug';
+import {
+  formatPublicQuizUrl,
+  MAX_SLUG_LENGTH,
+  MIN_SLUG_LENGTH,
+  sanitizeSlugInput,
+  slugifyTitle,
+  validateCustomSlug,
+} from '../utils/slug';
+
+const PLACEHOLDER_SLUG = 'your-quiz-name';
 
 export const SharePage: React.FC = () => {
   const { quizId } = useParams<{ quizId: string }>();
@@ -52,6 +61,7 @@ export const SharePage: React.FC = () => {
   >('idle');
   const [slugCheckMessage, setSlugCheckMessage] = useState('');
   const [savingSlug, setSavingSlug] = useState(false);
+  const [suggestingSlug, setSuggestingSlug] = useState(false);
   const [slugSavedNotice, setSlugSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -81,11 +91,9 @@ export const SharePage: React.FC = () => {
     })();
   }, [quizId, user, authLoading, navigate]);
 
-  const publicUrl = quiz?.slug ? `${window.location.origin}/q/${quiz.slug}` : '';
-  const draftPreviewSlug = sanitizeSlugInput(slugInput) || slugInput.trim().toLowerCase();
-  const draftPreviewUrl = draftPreviewSlug
-    ? `${window.location.origin}/q/${draftPreviewSlug}`
-    : `${window.location.origin}/q/...`;
+  const publicUrl = quiz?.slug ? formatPublicQuizUrl(quiz.slug, true) : '';
+  const previewSlug = sanitizeSlugInput(slugInput) || PLACEHOLDER_SLUG;
+  const draftPreviewFullUrl = formatPublicQuizUrl(previewSlug, true);
 
   // Real-time availability check while typing custom slug
   useEffect(() => {
@@ -93,7 +101,7 @@ export const SharePage: React.FC = () => {
     const raw = slugInput.trim().toLowerCase();
     if (!raw) {
       setSlugCheckState('invalid');
-      setSlugCheckMessage('Enter a quiz link name (2–60 lowercase letters, numbers, hyphens).');
+      setSlugCheckMessage(`Enter a quiz link name (2–${MAX_SLUG_LENGTH} lowercase letters, numbers, hyphens).`);
       return;
     }
 
@@ -181,13 +189,13 @@ export const SharePage: React.FC = () => {
         setEditingSlug(false);
         if (previousSlug && previousSlug !== savedSlug) {
           setSlugSavedNotice(
-            `Updated link to /q/${savedSlug}. Earlier links (/q/${previousSlug}) now redirect automatically.`
+            `Updated link to ${formatPublicQuizUrl(savedSlug, false)}. Earlier links (/${previousSlug}) now redirect automatically.`
           );
         } else {
-          setSlugSavedNotice(`Saved custom link /q/${savedSlug}.`);
+          setSlugSavedNotice(`Saved custom link ${formatPublicQuizUrl(savedSlug, false)}.`);
         }
       } else {
-        setSlugSavedNotice(`Custom link /q/${savedSlug} reserved for this quiz.`);
+        setSlugSavedNotice(`Custom link ${formatPublicQuizUrl(savedSlug, false)} reserved for this quiz.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save custom quiz link.');
@@ -197,10 +205,28 @@ export const SharePage: React.FC = () => {
   };
 
   const handleSuggestFromTitle = async () => {
-    if (!quiz) return;
+    if (!quiz || suggestingSlug) return;
     setSlugSavedNotice(null);
-    const suggested = await generateUniqueSlugFromTitle(quiz.title, quiz.id);
-    setSlugInput(suggested);
+    setError(null);
+    setSuggestingSlug(true);
+    try {
+      const rawTitle = (quiz.title || '').trim();
+      const sanitizedFromTitle = sanitizeSlugInput(rawTitle);
+      const effectiveTitle =
+        sanitizedFromTitle.length >= MIN_SLUG_LENGTH ? rawTitle : 'untitled-quiz';
+      const suggested = await generateUniqueSlugFromTitle(effectiveTitle, quiz.id);
+      setSlugInput(suggested);
+    } catch (err) {
+      const fallbackTitle = sanitizeSlugInput(quiz.title || '');
+      setSlugInput(
+        fallbackTitle.length >= MIN_SLUG_LENGTH
+          ? slugifyTitle(fallbackTitle)
+          : 'untitled-quiz'
+      );
+      setError(err instanceof Error ? err.message : 'Unable to check title link availability.');
+    } finally {
+      setSuggestingSlug(false);
+    }
   };
 
   const handlePublish = async () => {
@@ -275,7 +301,7 @@ export const SharePage: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`share-${quizId || 'default'}`} />
         <Navbar />
         <FullPageSpinner label="Loading share settings..." />
       </div>
@@ -285,9 +311,9 @@ export const SharePage: React.FC = () => {
   if (!quiz) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`share-${quizId || 'default'}`} />
         <Navbar />
-        <div className="max-w-lg mx-auto p-6 mt-12 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl text-center space-y-4">
+        <div className="max-w-lg mx-auto p-6 mt-12 ql-card text-center space-y-4">
           <p className="text-sm text-red-700 dark:text-red-400">{error || 'Quiz not found'}</p>
           <div className="flex justify-center">
             <OwnerBackButton />
@@ -299,10 +325,10 @@ export const SharePage: React.FC = () => {
 
   return (
     <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
-      <PainterlyBackground />
+      <PainterlyBackground transitionKey={`share-${quizId || 'default'}`} />
       <Navbar />
 
-      <main className="w-full max-w-full lg:max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="w-full max-w-full lg:max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 ql-page-enter">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <OwnerBackButton />
@@ -314,13 +340,13 @@ export const SharePage: React.FC = () => {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <Link
               to={`/quiz/${quiz.id}/edit`}
-              className="w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="ql-btn-secondary w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800"
             >
               Edit Quiz
             </Link>
             <Link
               to={`/quiz/${quiz.id}/responses`}
-              className="w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="ql-btn-secondary w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800"
             >
               View Responses
             </Link>
@@ -348,7 +374,7 @@ export const SharePage: React.FC = () => {
         )}
 
         {/* Status Card */}
-        <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl p-4 sm:p-6 space-y-5">
+        <section className="ql-card p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1 min-w-0">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -387,7 +413,7 @@ export const SharePage: React.FC = () => {
                   type="button"
                   onClick={handlePublish}
                   disabled={busy}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60"
+                  className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold disabled:opacity-60"
                 >
                   {busy ? <InlineSpinner /> : <Rocket className="w-4 h-4" />}
                   Publish Quiz
@@ -460,42 +486,53 @@ export const SharePage: React.FC = () => {
                 className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                  <div className="flex-1 flex items-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-slate-900 dark:focus-within:ring-slate-200 min-w-0">
-                    <span className="px-3 py-2.5 text-xs font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 whitespace-nowrap select-none">
-                      /q/
-                    </span>
-                    <input
-                      type="text"
-                      value={slugInput}
-                      onChange={(e) => {
-                        setSlugSavedNotice(null);
-                        setSlugInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-'));
-                      }}
-                      maxLength={60}
-                      placeholder="microsoft-quiz-2026"
-                      aria-label="Custom quiz link slug"
-                      className="flex-1 min-w-0 px-3 py-2.5 min-h-[42px] text-sm font-mono bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={slugInput}
+                    onChange={(e) => {
+                      setSlugSavedNotice(null);
+                      setSlugInput(
+                        e.target.value
+                          .normalize('NFKD')
+                          .replace(/[\u0300-\u036f]/g, '')
+                          .toLowerCase()
+                          .replace(/\s+/g, '-')
+                          .replace(/[^a-z0-9-]/g, '')
+                          .replace(/-+/g, '-')
+                          .replace(/^-+/, '')
+                          .slice(0, MAX_SLUG_LENGTH)
+                      );
+                    }}
+                    maxLength={MAX_SLUG_LENGTH}
+                    placeholder={PLACEHOLDER_SLUG}
+                    aria-label="Custom quiz link slug"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/40 focus:border-blue-600 transition-shadow duration-200"
+                  />
 
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={handleSuggestFromTitle}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                      disabled={suggestingSlug}
+                      className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      {suggestingSlug ? (
+                        <InlineSpinner className="w-3.5 h-3.5" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
                       Use title
                     </button>
                     <button
                       type="submit"
                       disabled={
                         savingSlug ||
+                        suggestingSlug ||
                         slugCheckState === 'checking' ||
                         slugCheckState === 'invalid' ||
                         slugCheckState === 'unavailable'
                       }
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 whitespace-nowrap"
+                      className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
                     >
                       {savingSlug ? <InlineSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                       Save link
@@ -507,7 +544,7 @@ export const SharePage: React.FC = () => {
                           setSlugInput(quiz.slug || '');
                           setEditingSlug(false);
                         }}
-                        className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
                       >
                         Cancel
                       </button>
@@ -517,11 +554,14 @@ export const SharePage: React.FC = () => {
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <p className="font-mono text-slate-600 dark:text-slate-300 wrap-anywhere">
-                    Preview: <span className="font-semibold">{draftPreviewUrl}</span>
+                    Preview:{' '}
+                    <span className="font-semibold text-blue-700 dark:text-blue-400">
+                      {draftPreviewFullUrl}
+                    </span>
                   </p>
                   {slugCheckMessage && (
                     <span
-                      className={`font-medium wrap-anywhere ${
+                      className={`font-medium sm:text-right wrap-anywhere ${
                         slugCheckState === 'available'
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : slugCheckState === 'checking'
@@ -547,61 +587,51 @@ export const SharePage: React.FC = () => {
             <div className="pt-5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               <div className="md:col-span-7 space-y-4 min-w-0">
                 <div>
-                  <label
-                    htmlFor="public-share-url"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                  >
+                  <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
                     Public Student Link
-                  </label>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span
                       id="public-share-url"
-                      type="text"
-                      readOnly
-                      value={publicUrl}
-                      className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-sm font-mono bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg min-w-0"
-                    />
+                      className="inline-flex items-center px-3.5 py-2 min-h-[44px] text-sm font-mono font-semibold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl wrap-anywhere"
+                    >
+                      /{quiz.slug}
+                    </span>
                     <button
                       type="button"
                       onClick={handleCopy}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap shrink-0"
+                      className="ql-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-semibold whitespace-nowrap shrink-0"
                     >
                       {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                      {copied ? 'Copied' : 'Copy'}
+                      {copied ? 'Copied' : 'Copy link'}
                     </button>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <Link
-                    to={`/q/${quiz.slug}`}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white underline underline-offset-4"
+                    to={`/${quiz.slug}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-4"
                   >
                     Open student page
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
-                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 wrap-anywhere">
-                    Code: {quiz.slug}
-                  </span>
                 </div>
               </div>
 
-              <div className="md:col-span-5 flex flex-col items-center gap-3 p-5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl">
+              <div className="md:col-span-5 flex flex-col items-center gap-3 p-5 bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl">
                 {qrDataUrl && (
                   <img
                     src={qrDataUrl}
                     alt={`QR code for ${quiz.title}`}
-                    className="w-44 max-w-full h-auto rounded-lg bg-white p-2 border border-slate-200"
+                    className="w-44 max-w-full h-auto rounded-xl bg-white p-2 border border-slate-200 shadow-xs"
                   />
                 )}
                 <button
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download QR Code (PNG)

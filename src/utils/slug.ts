@@ -1,4 +1,7 @@
-export const MAX_SLUG_LENGTH = 60;
+export const PUBLIC_APP_URL = 'https://quiz-link-live.vercel.app';
+export const PUBLIC_DISPLAY_HOST = 'quiz-link-live.vercel.app';
+
+export const MAX_SLUG_LENGTH = 40;
 export const MIN_SLUG_LENGTH = 2;
 
 export const RESERVED_SLUGS = new Set([
@@ -23,12 +26,39 @@ export const RESERVED_SLUGS = new Set([
   'assets',
 ]);
 
+const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+export function generateRandomSlugCode(length = 6): string {
+  const safeLen = Math.max(MIN_SLUG_LENGTH, Math.min(MAX_SLUG_LENGTH, length));
+  let result = '';
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(safeLen);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < safeLen; i++) {
+      result += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+    }
+  } else {
+    for (let i = 0; i < safeLen; i++) {
+      result += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+  }
+  return RESERVED_SLUGS.has(result) ? `${result.slice(0, safeLen - 1)}9` : result;
+}
+
+export function formatPublicQuizUrl(slug: string, includeProtocol = true): string {
+  const cleanSlug = (slug || '').trim().replace(/^\/+/, '');
+  const base = includeProtocol ? PUBLIC_APP_URL : PUBLIC_DISPLAY_HOST;
+  return cleanSlug ? `${base}/${cleanSlug}` : `${base}/...`;
+}
+
 export function sanitizeSlugInput(raw: string): string {
   return raw
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]+/g, '')
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, MAX_SLUG_LENGTH)
@@ -38,20 +68,21 @@ export function sanitizeSlugInput(raw: string): string {
 export function slugifyTitle(title: string): string {
   let base = sanitizeSlugInput(title || '');
   if (base.length < MIN_SLUG_LENGTH) {
-    base = 'untitled-quiz';
+    return generateRandomSlugCode(6);
   }
   if (RESERVED_SLUGS.has(base)) {
-    const suffix = '-quiz';
+    const suffix = '-2';
     base = `${base.slice(0, MAX_SLUG_LENGTH - suffix.length).replace(/-+$/g, '')}${suffix}`;
   }
   return base;
 }
 
 export function buildNumberedSlug(base: string, num: number): string {
-  const cleanBase = slugifyTitle(base);
+  const sanitized = sanitizeSlugInput(base || '');
+  const cleanBase = sanitized.length >= MIN_SLUG_LENGTH ? sanitized : slugifyTitle(base);
   const suffix = `-${num}`;
   const maxBaseLen = Math.max(1, MAX_SLUG_LENGTH - suffix.length);
-  const trimmedBase = cleanBase.slice(0, maxBaseLen).replace(/-+$/g, '') || 'untitled';
+  const trimmedBase = cleanBase.slice(0, maxBaseLen).replace(/-+$/g, '') || generateRandomSlugCode(6);
   return `${trimmedBase}${suffix}`;
 }
 

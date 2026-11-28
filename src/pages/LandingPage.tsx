@@ -24,18 +24,23 @@ export const LandingPage: React.FC = () => {
 
   const handleOpenQuizCode = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = slugInput.trim().replace(/^.*\/q\//, '').replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+    const clean = slugInput
+      .trim()
+      .replace(/^https?:\/\/[^/]+\/(?:q\/)?/i, '')
+      .replace(/^\/?(?:q\/)?/i, '')
+      .replace(/[^a-zA-Z0-9-]/g, '')
+      .toLowerCase();
     if (clean) {
-      navigate(`/q/${clean}`);
+      navigate(`/${clean}`);
     }
   };
 
   return (
     <div className="min-h-screen relative text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
-      <PainterlyBackground />
+      <PainterlyBackground transitionKey="landing" />
       <Navbar />
 
-      <main className="flex-1 w-full">
+      <main className="flex-1 w-full ql-page-enter">
         {/* Hero Split */}
         <section className="border-b border-slate-200/70 dark:border-slate-800/70 bg-white/65 dark:bg-slate-900/65 backdrop-blur-md">
           <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
@@ -68,7 +73,7 @@ export const LandingPage: React.FC = () => {
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
                   <Link
                     to="/dashboard"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+                    className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] text-sm font-semibold whitespace-nowrap shrink-0"
                   >
                     <LayoutDashboard className="w-4 h-4 shrink-0" />
                     My Dashboard
@@ -81,7 +86,7 @@ export const LandingPage: React.FC = () => {
                     type="button"
                     onClick={handleSignIn}
                     disabled={signingIn}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+                    className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] text-sm font-semibold whitespace-nowrap shrink-0"
                   >
                     {signingIn ? (
                       <InlineSpinner />
@@ -115,12 +120,12 @@ export const LandingPage: React.FC = () => {
                     type="text"
                     value={slugInput}
                     onChange={(e) => setSlugInput(e.target.value)}
-                    placeholder="e.g. a7k9m2"
-                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/85 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-lg shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200 focus:bg-white dark:focus:bg-slate-900"
+                    placeholder="e.g. campus-quiz"
+                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/90 dark:bg-slate-950/85 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-xl shadow-xs transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900"
                   />
                   <button
                     type="submit"
-                    className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/90 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+                    className="ql-btn-secondary w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/90 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                   >
                     Open Quiz
                   </button>
@@ -129,7 +134,7 @@ export const LandingPage: React.FC = () => {
             </div>
 
             <div className="lg:col-span-6 flex min-w-0">
-              <div className="w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 min-h-[220px] sm:min-h-[280px] lg:min-h-[420px] flex items-center justify-center">
+              <div className="w-full rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 min-h-[220px] sm:min-h-[280px] lg:min-h-[420px] flex items-center justify-center shadow-sm">
                 {!imgError ? (
                   <img
                     src="/src/assets/images/hero_quizlink_studio_1795797696291.jpg"
@@ -162,20 +167,20 @@ export const LandingPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-            <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl p-5 sm:p-6 space-y-3 min-w-0">
-              <QrCode className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+            <div className="ql-card p-5 sm:p-6 space-y-3 min-w-0">
+              <QrCode className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <h3 className="font-semibold text-slate-900 dark:text-white">Short links & QR codes</h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Publishing generates a unique 6-character link and a downloadable PNG QR code. Pause or
-                close access at any moment.
+                Publishing generates a clean short quiz link and a downloadable PNG QR code. Pause
+                or close access at any moment.
               </p>
             </div>
 
             <div
               id="grading"
-              className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl p-5 sm:p-6 space-y-3 min-w-0"
+              className="ql-card p-5 sm:p-6 space-y-3 min-w-0"
             >
-              <Lock className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+              <Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <h3 className="font-semibold text-slate-900 dark:text-white">Owner-only answer keys</h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 Answer keys are stored in an owner-only subcollection and graded inside your
@@ -185,9 +190,9 @@ export const LandingPage: React.FC = () => {
 
             <div
               id="analytics"
-              className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl p-5 sm:p-6 space-y-3 min-w-0"
+              className="ql-card p-5 sm:p-6 space-y-3 min-w-0"
             >
-              <BarChart3 className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+              <BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <h3 className="font-semibold text-slate-900 dark:text-white">Live charts & CSV / Excel</h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 Inspect score bands, per-question accuracy, and submission velocity live, then export
@@ -221,7 +226,7 @@ export const LandingPage: React.FC = () => {
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <span>Single choice, multiple choice, true/false, and short-text questions</span>
+                <span>Single choice, multiple choice, true/false, two truths and one lie, and short-text questions</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />

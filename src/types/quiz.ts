@@ -1,6 +1,6 @@
 export type QuizStatus = 'draft' | 'published' | 'paused' | 'closed';
 
-export type QuestionType = 'single' | 'multiple' | 'truefalse' | 'short';
+export type QuestionType = 'single' | 'multiple' | 'truefalse' | 'short' | 'truths_lie';
 
 export type FormFieldType = 'text' | 'email' | 'phone' | 'number' | 'dropdown' | 'yesno' | 'select';
 
@@ -82,6 +82,9 @@ export interface QuizDoc {
   shuffleOptions: boolean;
   showScoreImmediately: boolean;
   showAnswersAfterSubmit: boolean;
+  showLeaderboard?: boolean;
+  anonymizeLeaderboard?: boolean;
+  privacyNotice?: string;
   passPercent: number;
   accessCodeHash: string;
   theme: QuizTheme;
@@ -176,6 +179,7 @@ export interface ResponseAnswerDoc {
 
 export interface AnswerReviewItem {
   questionId: string;
+  questionType?: QuestionType;
   questionText: string;
   userAnswerText: string;
   correctAnswerText: string;

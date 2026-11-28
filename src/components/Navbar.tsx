@@ -65,7 +65,7 @@ export const Navbar: React.FC = () => {
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <Link
             to="/"
-            className="cursor-pointer font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-slate-100 rounded"
+            className="cursor-pointer font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 hover:opacity-80 transition-opacity duration-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-lg px-1 -mx-1"
           >
             QuizLink
           </Link>
@@ -124,7 +124,7 @@ export const Navbar: React.FC = () => {
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 aria-label="Account menu"
-                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold text-sm flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-slate-100 transition-transform active:scale-95"
+                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full overflow-hidden border border-slate-200 dark:border-slate-700 bg-blue-600 text-white font-semibold text-sm flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 transition-transform duration-200 active:scale-95 shadow-xs"
               >
                 {user.photoURL && !photoFailed ? (
                   <img
@@ -142,7 +142,7 @@ export const Navbar: React.FC = () => {
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-12 w-[min(16rem,calc(100vw-2rem))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-2 z-50"
+                  className="absolute right-0 top-12 w-[min(16rem,calc(100vw-2rem))] ql-card py-2 z-50"
                 >
                   <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -202,7 +202,7 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={handleSignIn}
-              className="px-3 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] text-xs sm:text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+              className="ql-btn-primary px-3.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
             >
               Sign in<span className="hidden min-[400px]:inline"> with Google</span>
             </button>

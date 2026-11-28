@@ -81,6 +81,9 @@ export const DEFAULT_FEEDBACK_CONFIG: FeedbackConfig = {
   intro: 'Let us know how this quiz went for you.',
 };
 
+export const DEFAULT_PRIVACY_NOTICE =
+  'The details entered above and your quiz answers are collected and visible only to the quiz organizer. Once you advance, your answer is locked and cannot be changed. Screenshots and copying are not allowed.';
+
 function sanitizeImageField(url: string | undefined): string {
   const trimmed = (url || '').trim();
   if (!trimmed) return '';
@@ -299,6 +302,12 @@ function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
     shuffleOptions: Boolean(data.shuffleOptions),
     showScoreImmediately: Boolean(data.showScoreImmediately),
     showAnswersAfterSubmit: Boolean(data.showAnswersAfterSubmit),
+    showLeaderboard: Boolean(data.showLeaderboard),
+    anonymizeLeaderboard: Boolean(data.anonymizeLeaderboard),
+    privacyNotice:
+      data.privacyNotice !== undefined && data.privacyNotice !== null
+        ? String(data.privacyNotice)
+        : DEFAULT_PRIVACY_NOTICE,
     passPercent: Number(data.passPercent ?? 50),
     accessCodeHash: String(data.accessCodeHash || ''),
     theme: {
@@ -556,6 +565,9 @@ export async function createNewQuiz(ownerId: string): Promise<string> {
       shuffleOptions: false,
       showScoreImmediately: true,
       showAnswersAfterSubmit: false,
+      showLeaderboard: false,
+      anonymizeLeaderboard: false,
+      privacyNotice: DEFAULT_PRIVACY_NOTICE,
       passPercent: 50,
       accessCodeHash: '',
       theme: DEFAULT_THEME,
@@ -776,6 +788,9 @@ export async function saveQuizDraft(
     shuffleOptions: boolean;
     showScoreImmediately: boolean;
     showAnswersAfterSubmit: boolean;
+    showLeaderboard?: boolean;
+    anonymizeLeaderboard?: boolean;
+    privacyNotice?: string;
     passPercent: number;
     accessCodeHash: string;
     theme: QuizTheme;
@@ -810,6 +825,9 @@ export async function saveQuizDraft(
       shuffleOptions: Boolean(quizPatch.shuffleOptions),
       showScoreImmediately: Boolean(quizPatch.showScoreImmediately),
       showAnswersAfterSubmit: Boolean(quizPatch.showAnswersAfterSubmit),
+      showLeaderboard: Boolean(quizPatch.showLeaderboard),
+      anonymizeLeaderboard: Boolean(quizPatch.anonymizeLeaderboard),
+      privacyNotice: (quizPatch.privacyNotice ?? DEFAULT_PRIVACY_NOTICE).slice(0, 1000),
       passPercent: Math.max(0, Math.min(100, Number(quizPatch.passPercent) || 0)),
       accessCodeHash: quizPatch.accessCodeHash.slice(0, 128),
       theme: buildSanitizedTheme(quizPatch.theme),
@@ -1091,6 +1109,9 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
       shuffleOptions: Boolean(data.quiz.shuffleOptions),
       showScoreImmediately: Boolean(data.quiz.showScoreImmediately),
       showAnswersAfterSubmit: Boolean(data.quiz.showAnswersAfterSubmit),
+      showLeaderboard: Boolean(data.quiz.showLeaderboard),
+      anonymizeLeaderboard: Boolean(data.quiz.anonymizeLeaderboard),
+      privacyNotice: (data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE).slice(0, 1000),
       passPercent: Math.max(0, Math.min(100, Number(data.quiz.passPercent) || 0)),
       accessCodeHash: '',
       theme: buildSanitizedTheme(data.quiz.theme),
@@ -1143,6 +1164,9 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         shuffleOptions: data.quiz.shuffleOptions,
         showScoreImmediately: data.quiz.showScoreImmediately,
         showAnswersAfterSubmit: data.quiz.showAnswersAfterSubmit,
+        showLeaderboard: Boolean(data.quiz.showLeaderboard),
+        anonymizeLeaderboard: Boolean(data.quiz.anonymizeLeaderboard),
+        privacyNotice: data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE,
         passPercent: data.quiz.passPercent,
         accessCodeHash: '',
         theme: data.quiz.theme,
@@ -1496,6 +1520,9 @@ export async function getPublicQuizBySlug(slug: string): Promise<{
   redirectToSlug?: string;
 } | null> {
   const cleanSlug = slug.trim().toLowerCase();
+  if (!validateCustomSlug(cleanSlug).valid) {
+    return null;
+  }
   const slugPath = `slugs/${cleanSlug}`;
   try {
     const slugSnap = await getDoc(doc(db, 'slugs', cleanSlug));
@@ -2154,6 +2181,7 @@ export function gradePreviewLocally(
     score += pointsAwarded;
     answerReview.push({
       questionId: q.id,
+      questionType: q.type,
       questionText: q.text,
       userAnswerText,
       correctAnswerText,

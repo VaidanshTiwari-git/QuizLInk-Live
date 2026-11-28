@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AlertCircle, Link as LinkIcon, Trash2, Upload } from 'lucide-react';
-import { isSafeImageSource } from '../utils/format';
+import { isSafeImageSource, normalizeImageUrl } from '../utils/format';
 import {
   createCompressedImageDataUrl,
   validateImageFile,
@@ -24,7 +24,7 @@ export const ImageFieldControl: React.FC<ImageFieldControlProps> = ({
   value,
   onChange,
   maxWidth,
-  placeholder = 'https://... or Google Drive share link',
+  placeholder = 'https://..., Google Drive, or Google Images link',
   onUploadStateChange,
   previewClassName = 'w-full max-h-40 object-contain bg-slate-50 dark:bg-slate-800',
 }) => {
@@ -72,6 +72,16 @@ export const ImageFieldControl: React.FC<ImageFieldControlProps> = ({
     onChange('');
   };
 
+  const maybeExtractImageLink = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return raw;
+    if (/\/imgres\b/i.test(trimmed) || /drive\.google\.com/i.test(trimmed)) {
+      const extracted = normalizeImageUrl(trimmed);
+      if (extracted) return extracted;
+    }
+    return raw;
+  };
+
   return (
     <div className="space-y-2">
       <label
@@ -104,10 +114,16 @@ export const ImageFieldControl: React.FC<ImageFieldControlProps> = ({
             disabled={processing}
             onChange={(e) => {
               setError(null);
-              onChange(e.target.value);
+              onChange(maybeExtractImageLink(e.target.value));
+            }}
+            onBlur={(e) => {
+              const extracted = normalizeImageUrl(e.target.value);
+              if (extracted && extracted !== e.target.value) {
+                onChange(extracted);
+              }
             }}
             placeholder={placeholder}
-            className="flex-1 px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200 disabled:opacity-60"
+            className="flex-1 min-w-0 px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200 disabled:opacity-60"
           />
         )}
 

@@ -167,6 +167,7 @@ export const ResponsesPage: React.FC = () => {
           return;
         }
         setQuiz(meta.quiz);
+        setAnonymizeLeaderboard(Boolean(meta.quiz.anonymizeLeaderboard));
         setQuestions(meta.questions);
         setFormFields(meta.formFields.filter((f) => f.enabled));
         setFeedbackQuestions(meta.feedbackQuestions || []);
@@ -583,7 +584,7 @@ export const ResponsesPage: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`responses-${quizId || 'default'}-${activeView}`} />
         <Navbar />
         <FullPageSpinner label="Loading responses..." />
       </div>
@@ -593,10 +594,10 @@ export const ResponsesPage: React.FC = () => {
   if (error || !quiz) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`responses-${quizId || 'default'}-${activeView}`} />
         <Navbar />
         <div className="w-full max-w-full sm:max-w-lg mx-auto px-4 mt-8 sm:mt-12">
-          <div className="p-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl shadow-sm text-center space-y-4">
+          <div className="p-6 ql-card text-center space-y-4">
             <p className="text-sm text-red-700 dark:text-red-400 wrap-anywhere">
               {error || 'Quiz not found'}
             </p>
@@ -611,10 +612,10 @@ export const ResponsesPage: React.FC = () => {
 
   return (
     <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
-      <PainterlyBackground />
+      <PainterlyBackground transitionKey={`responses-${quizId || 'default'}-${activeView}`} />
       <Navbar />
 
-      <main className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8">
+      <main className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 ql-page-enter">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -630,7 +631,7 @@ export const ResponsesPage: React.FC = () => {
                 type="button"
                 onClick={handleExportFeedbackCsv}
                 disabled={feedbackSubmissions.length === 0 || exportingType !== null}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+                className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
               >
                 {exportingType === 'feedback_csv' ? (
                   <InlineSpinner />
@@ -645,7 +646,7 @@ export const ResponsesPage: React.FC = () => {
                   type="button"
                   onClick={() => handleExport('csv')}
                   disabled={responses.length === 0 || exportingType !== null}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
                 >
                   {exportingType === 'csv' ? <InlineSpinner /> : <Download className="w-3.5 h-3.5" />}
                   Export CSV {hasActiveFilters ? '(Filtered)' : ''}
@@ -654,7 +655,7 @@ export const ResponsesPage: React.FC = () => {
                   type="button"
                   onClick={() => handleExport('xlsx')}
                   disabled={responses.length === 0 || exportingType !== null}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
                 >
                   {exportingType === 'xlsx' ? (
                     <InlineSpinner />
@@ -667,7 +668,7 @@ export const ResponsesPage: React.FC = () => {
             )}
             <Link
               to={`/quiz/${quiz.id}/share`}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+              className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold"
             >
               <Share2 className="w-3.5 h-3.5" />
               Share Quiz
@@ -684,10 +685,10 @@ export const ResponsesPage: React.FC = () => {
                 next.delete('view');
               })
             }
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium border transition-colors ${
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-medium border transition-all duration-200 active:scale-[0.98] ${
               activeView === 'responses'
-                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
-                : 'bg-white/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+                ? 'ql-btn-primary border-transparent font-semibold'
+                : 'ql-btn-secondary bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
             <span>Responses ({responses.length})</span>
@@ -699,10 +700,10 @@ export const ResponsesPage: React.FC = () => {
                 next.set('view', 'feedback');
               })
             }
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium border transition-colors ${
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-sm font-medium border transition-all duration-200 active:scale-[0.98] ${
               activeView === 'feedback'
-                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
-                : 'bg-white/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+                ? 'ql-btn-primary border-transparent font-semibold'
+                : 'ql-btn-secondary bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
             <MessageSquare className="w-4 h-4" />
@@ -711,10 +712,10 @@ export const ResponsesPage: React.FC = () => {
         </div>
 
         {activeView === 'feedback' ? (
-          <div className="space-y-6">
+          <div key="feedback-view" className="space-y-6 ql-page-enter">
             {/* Feedback Summary Cards */}
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Feedback Submissions
                 </p>
@@ -722,7 +723,7 @@ export const ResponsesPage: React.FC = () => {
                   {feedbackStats.totalSubmissions}
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Average Star Rating
                 </p>
@@ -737,7 +738,7 @@ export const ResponsesPage: React.FC = () => {
                   )}
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Feedback Form Status
                 </p>
@@ -752,8 +753,8 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {feedbackSubmissions.length === 0 ? (
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-12 text-center space-y-4 shadow-sm">
-                <MessageSquare className="w-8 h-8 text-slate-400 mx-auto" />
+              <div className="ql-card p-8 sm:p-12 text-center space-y-4">
+                <MessageSquare className="w-8 h-8 text-blue-600 dark:text-blue-400 mx-auto" />
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   No feedback submitted yet.
                 </h2>
@@ -764,7 +765,7 @@ export const ResponsesPage: React.FC = () => {
                 </p>
                 <Link
                   to={`/quiz/${quiz.id}/edit?tab=feedback`}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                  className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold"
                 >
                   Configure Feedback Form
                 </Link>
@@ -781,7 +782,7 @@ export const ResponsesPage: React.FC = () => {
                       {feedbackStats.perQuestion.map((stat, idx) => (
                         <div
                           key={stat.question.id}
-                          className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm"
+                          className="ql-card p-5 space-y-3"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-sm font-semibold text-slate-900 dark:text-white wrap-anywhere">
@@ -881,7 +882,7 @@ export const ResponsesPage: React.FC = () => {
                     {feedbackSubmissions.map((sub) => (
                       <div
                         key={sub.id}
-                        className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm"
+                        className="ql-card p-5 space-y-3"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5 text-xs">
                           <span className="text-slate-500 dark:text-slate-400">
@@ -945,7 +946,7 @@ export const ResponsesPage: React.FC = () => {
 
             {/* Summary Cards */}
             <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Total Responses
                 </p>
@@ -953,7 +954,7 @@ export const ResponsesPage: React.FC = () => {
                   {summary.total}
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Average Score
                 </p>
@@ -965,7 +966,7 @@ export const ResponsesPage: React.FC = () => {
                   </span>
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Highest Score
                 </p>
@@ -977,7 +978,7 @@ export const ResponsesPage: React.FC = () => {
                   </span>
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Pass Rate (&ge;{quiz.passPercent}%)
                 </p>
@@ -985,7 +986,7 @@ export const ResponsesPage: React.FC = () => {
                   {summary.passRate}%
                 </p>
               </div>
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 sm:col-span-2 lg:col-span-1 shadow-sm">
+              <div className="ql-card p-4 space-y-1 sm:col-span-2 lg:col-span-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Responses Today
                 </p>
@@ -996,7 +997,7 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {responses.length === 0 ? (
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-12 text-center space-y-4 shadow-sm">
+              <div className="ql-card p-8 sm:p-12 text-center space-y-4">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   No responses yet. Share your link to start collecting.
                 </h2>
@@ -1005,7 +1006,7 @@ export const ResponsesPage: React.FC = () => {
                 </p>
                 <Link
                   to={`/quiz/${quiz.id}/share`}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                  className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold"
                 >
                   <Share2 className="w-4 h-4" />
                   Open Share Page
@@ -1015,7 +1016,7 @@ export const ResponsesPage: React.FC = () => {
           <>
             {/* Charts Grid */}
             <section className="grid lg:grid-cols-3 gap-6">
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
+              <div className="ql-card p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Score Distribution
                 </h2>
@@ -1037,7 +1038,7 @@ export const ResponsesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
+              <div className="ql-card p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Per-Question Accuracy (%)
                 </h2>
@@ -1059,7 +1060,7 @@ export const ResponsesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
+              <div className="ql-card p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Submissions Over Time
                 </h2>
@@ -1085,7 +1086,7 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {/* Leaderboard (Top 10) */}
-            <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-4 shadow-sm">
+            <section className="ql-card p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -1137,7 +1138,7 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {/* Search, Filters & Table */}
-            <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl overflow-hidden shadow-sm">
+            <section className="ql-card overflow-hidden">
               <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
@@ -1157,17 +1158,17 @@ export const ResponsesPage: React.FC = () => {
                       }}
                       placeholder="Search responses across all columns..."
                       aria-label="Search responses"
-                      className="w-full pl-9 pr-3.5 py-2 min-h-[40px] text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200"
+                      className="w-full pl-9 pr-3.5 py-2 min-h-[40px] text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600"
                     />
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setShowFilters((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium border rounded-lg transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium border rounded-xl transition-all duration-200 active:scale-[0.98] ${
                         showFilters || hasActiveFilters
-                          ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          ? 'ql-btn-primary border-transparent font-semibold'
+                          : 'ql-btn-secondary bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <Filter className="w-3.5 h-3.5" />

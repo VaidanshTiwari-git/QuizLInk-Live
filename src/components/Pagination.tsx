@@ -30,11 +30,11 @@ export const Pagination: React.FC<PaginationProps> = ({
   const nextBatchSize = Math.min(loadMoreStep, remaining);
 
   const btnBase =
-    'px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed';
+    'px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-xl border transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed';
   const btnDefault =
-    'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
+    'bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 shadow-xs';
   const btnLoadMore =
-    'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100 hover:bg-slate-800 dark:hover:bg-white font-semibold';
+    'ql-btn-primary border-transparent font-semibold';
 
   return (
     <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">

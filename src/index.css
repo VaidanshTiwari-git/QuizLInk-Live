@@ -9,18 +9,22 @@
 
 :root {
   --ql-bg-base: #fdfbf5;
-  --ql-bg-wash: radial-gradient(120% 90% at 12% 10%, rgba(186, 230, 253, 0.55) 0%, transparent 55%),
-    radial-gradient(95% 85% at 88% 18%, rgba(209, 250, 229, 0.55) 0%, transparent 52%),
-    radial-gradient(110% 95% at 75% 88%, rgba(252, 231, 243, 0.52) 0%, transparent 56%),
-    radial-gradient(90% 80% at 18% 84%, rgba(237, 233, 254, 0.45) 0%, transparent 55%);
+  --ql-bg-wash: radial-gradient(120% 90% at 12% 10%, rgba(186, 230, 253, 0.56) 0%, transparent 55%),
+    radial-gradient(95% 85% at 88% 18%, rgba(209, 250, 229, 0.54) 0%, transparent 54%),
+    radial-gradient(110% 95% at 75% 88%, rgba(252, 231, 243, 0.52) 0%, transparent 56%);
+  --ql-card-bg: rgba(255, 255, 255, 0.88);
+  --ql-card-bg-dark: rgba(15, 23, 42, 0.84);
+  --ql-accent: #2563eb;
+  --ql-accent-hover: #1d4ed8;
 }
 
 html.dark {
-  --ql-bg-base: #0b1120;
-  --ql-bg-wash: radial-gradient(120% 90% at 15% 12%, rgba(14, 116, 144, 0.28) 0%, transparent 56%),
-    radial-gradient(95% 85% at 85% 20%, rgba(16, 185, 129, 0.18) 0%, transparent 54%),
-    radial-gradient(110% 95% at 74% 88%, rgba(157, 23, 77, 0.22) 0%, transparent 58%),
-    radial-gradient(90% 80% at 18% 85%, rgba(91, 33, 182, 0.24) 0%, transparent 55%);
+  --ql-bg-base: #0b1220;
+  --ql-bg-wash: radial-gradient(120% 90% at 15% 12%, rgba(14, 116, 144, 0.3) 0%, transparent 56%),
+    radial-gradient(95% 85% at 85% 20%, rgba(16, 185, 129, 0.2) 0%, transparent 54%),
+    radial-gradient(110% 95% at 74% 88%, rgba(91, 33, 182, 0.24) 0%, transparent 58%);
+  --ql-accent: #3b82f6;
+  --ql-accent-hover: #2563eb;
 }
 
 @layer base {
@@ -41,10 +45,12 @@ html.dark {
 
   body {
     font-family: var(--font-sans);
+    line-height: 1.55;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 
   /* Prevent horizontal overflow from long URLs, emails, codes, or media */
@@ -55,6 +61,60 @@ html.dark {
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .ql-card {
+    background-color: var(--ql-card-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    border-radius: 1rem;
+    box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+
+  html.dark .ql-card {
+    background-color: var(--ql-card-bg-dark);
+    border-color: rgba(51, 65, 85, 0.75);
+    box-shadow: 0 14px 32px -12px rgba(2, 6, 23, 0.55), 0 1px 3px rgba(2, 6, 23, 0.35);
+  }
+
+  .ql-btn-primary {
+    background-color: #2563eb;
+    color: #ffffff;
+    border-radius: 0.75rem;
+    box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.45);
+    transition: background-color 200ms ease, transform 200ms ease, box-shadow 200ms ease, opacity 200ms ease;
+  }
+
+  .ql-btn-primary:hover:not(:disabled) {
+    background-color: #1d4ed8;
+    box-shadow: 0 6px 16px -4px rgba(37, 99, 235, 0.55);
+  }
+
+  .ql-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .ql-btn-primary:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+  }
+
+  .ql-btn-secondary {
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    transition: background-color 200ms ease, border-color 200ms ease, transform 200ms ease, color 200ms ease;
+  }
+
+  .ql-btn-secondary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .ql-btn-secondary:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.3);
   }
 }
 
@@ -73,6 +133,21 @@ html.dark {
 .wrap-anywhere {
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+@keyframes qlFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ql-page-enter {
+  animation: qlFadeIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes watermarkDrift {
@@ -107,6 +182,23 @@ html.dark {
 
 .quiz-protected-surface img {
   -webkit-user-drag: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .quiz-watermark-drift,
+  .ql-page-enter {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 @media print {

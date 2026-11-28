@@ -11,15 +11,18 @@ import {
   Check,
   Copy,
   Eye,
+  EyeOff,
   Italic,
   MessageSquare,
   Plus,
   Rocket,
+  RotateCcw,
   Save,
   Share2,
   Star,
   Trash2,
 } from 'lucide-react';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { ImageFieldControl } from '../components/ImageFieldControl';
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
@@ -30,7 +33,10 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
   DEFAULT_FEEDBACK_CONFIG,
+  DEFAULT_PRIVACY_NOTICE,
   DEFAULT_THEME,
+  deleteQuizCompletely,
+  duplicateQuiz,
   getQuizBuilderData,
   publishQuiz,
   saveQuizDraft,
@@ -59,16 +65,73 @@ import {
   toDateTimeLocalValue,
 } from '../utils/format';
 import { FONT_FAMILY_OPTIONS, resolveQuizAppearance } from '../utils/quizTheme';
+import {
+  formatPublicQuizUrl,
+  MIN_SLUG_LENGTH,
+  sanitizeSlugInput,
+  slugifyTitle,
+} from '../utils/slug';
 
-type BuilderTab = 'details' | 'questions' | 'formFields' | 'settings' | 'theme' | 'feedback';
+type BuilderTab = 'details' | 'questions' | 'formFields' | 'theme' | 'feedback' | 'settings';
 const VALID_TABS: BuilderTab[] = [
   'details',
   'questions',
   'formFields',
-  'settings',
   'theme',
   'feedback',
+  'settings',
 ];
+
+const SettingsSwitchRow: React.FC<{
+  id: string;
+  label: string;
+  help: string;
+  checked: boolean;
+  onChange?: (next: boolean) => void;
+  disabled?: boolean;
+  note?: string;
+}> = ({ id, label, help, checked, onChange, disabled = false, note }) => (
+  <div className="py-4 flex items-start justify-between gap-4">
+    <div className="space-y-0.5 min-w-0">
+      <label
+        htmlFor={id}
+        className={`block text-sm font-medium ${
+          disabled
+            ? 'text-slate-600 dark:text-slate-400'
+            : 'text-slate-900 dark:text-slate-100 cursor-pointer'
+        }`}
+      >
+        {label}
+      </label>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{help}</p>
+      {note && (
+        <p className="text-xs font-medium text-amber-700 dark:text-amber-300 pt-0.5">{note}</p>
+      )}
+    </div>
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled && onChange) {
+          onChange(!checked);
+        }
+      }}
+      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/40 ${
+        disabled ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+      } ${checked ? 'bg-slate-900 dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  </div>
+);
 
 export const QuizBuilderPage: React.FC = () => {
   const { quizId } = useParams<{ quizId: string }>();
@@ -114,6 +177,9 @@ export const QuizBuilderPage: React.FC = () => {
   const [shuffleOptions, setShuffleOptions] = useState(false);
   const [showScoreImmediately, setShowScoreImmediately] = useState(true);
   const [showAnswersAfterSubmit, setShowAnswersAfterSubmit] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [anonymizeLeaderboard, setAnonymizeLeaderboard] = useState(false);
+  const [privacyNotice, setPrivacyNotice] = useState(DEFAULT_PRIVACY_NOTICE);
   const [passPercent, setPassPercent] = useState(50);
   const { mode } = useTheme();
   const [tabSwitchTracking, setTabSwitchTracking] = useState(false);
@@ -123,6 +189,12 @@ export const QuizBuilderPage: React.FC = () => {
   const [questions, setQuestions] = useState<EditableQuestion[]>([]);
   const [formFields, setFormFields] = useState<FormFieldDoc[]>([]);
   const [feedbackQuestions, setFeedbackQuestions] = useState<FeedbackQuestionDoc[]>([]);
+
+  const [showAccessCode, setShowAccessCode] = useState(false);
+  const [showResetSettingsModal, setShowResetSettingsModal] = useState(false);
+  const [showDeleteQuizModal, setShowDeleteQuizModal] = useState(false);
+  const [duplicatingQuiz, setDuplicatingQuiz] = useState(false);
+  const [copiedSettingsLink, setCopiedSettingsLink] = useState(false);
 
   // Custom form field creator
   const [customLabel, setCustomLabel] = useState('');
@@ -139,6 +211,19 @@ export const QuizBuilderPage: React.FC = () => {
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
   const previewPalette = useMemo(() => getVisitArtPalette(), []);
+  const emptyTitleFallbackSlug = useMemo(() => slugifyTitle(''), []);
+
+  const liveShortPreviewSlug = useMemo(() => {
+    if (quizMeta?.slugCustomized && quizMeta.slug) {
+      return quizMeta.slug;
+    }
+    const clean = sanitizeSlugInput(title);
+    if (clean.length >= MIN_SLUG_LENGTH) {
+      return slugifyTitle(title);
+    }
+    return quizMeta?.slug || emptyTitleFallbackSlug;
+  }, [quizMeta?.slugCustomized, quizMeta?.slug, title, emptyTitleFallbackSlug]);
+  const liveShortPreviewDisplayUrl = formatPublicQuizUrl(liveShortPreviewSlug, false);
 
   const handleUploadStateChange = useCallback((uploading: boolean) => {
     setUploadingCount((c) => Math.max(0, c + (uploading ? 1 : -1)));
@@ -183,6 +268,9 @@ export const QuizBuilderPage: React.FC = () => {
         setShuffleOptions(data.quiz.shuffleOptions);
         setShowScoreImmediately(data.quiz.showScoreImmediately);
         setShowAnswersAfterSubmit(data.quiz.showAnswersAfterSubmit);
+        setShowLeaderboard(Boolean(data.quiz.showLeaderboard));
+        setAnonymizeLeaderboard(Boolean(data.quiz.anonymizeLeaderboard));
+        setPrivacyNotice(data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE);
         setPassPercent(data.quiz.passPercent);
         setTabSwitchTracking(data.quiz.tabSwitchTracking);
         setTheme(data.quiz.theme);
@@ -234,6 +322,9 @@ export const QuizBuilderPage: React.FC = () => {
           shuffleOptions,
           showScoreImmediately,
           showAnswersAfterSubmit,
+          showLeaderboard,
+          anonymizeLeaderboard,
+          privacyNotice,
           passPercent,
           accessCodeHash,
           theme,
@@ -277,6 +368,9 @@ export const QuizBuilderPage: React.FC = () => {
     shuffleOptions,
     showScoreImmediately,
     showAnswersAfterSubmit,
+    showLeaderboard,
+    anonymizeLeaderboard,
+    privacyNotice,
     passPercent,
     accessCodeHash,
     theme,
@@ -311,6 +405,17 @@ export const QuizBuilderPage: React.FC = () => {
       if (q.type === 'short') {
         if (!q.correctText.trim()) {
           errors.push(`${label} (Short text) requires an expected answer.`);
+        }
+      } else if (q.type === 'truths_lie') {
+        if (q.options.length !== 3) {
+          errors.push(`${label} (Two truths and one lie) must have exactly 3 statements.`);
+        }
+        const lieCount = q.options.filter((o) => o.isCorrect).length;
+        if (lieCount !== 1) {
+          errors.push(`${label} must have 1 statement marked as the lie.`);
+        }
+        if (q.options.some((o) => !o.text.trim())) {
+          errors.push(`${label} has an empty statement.`);
         }
       } else {
         if (q.options.length < 2) {
@@ -360,10 +465,24 @@ export const QuizBuilderPage: React.FC = () => {
   }, [title, questions, theme, feedbackConfig.enabled, feedbackQuestions]);
 
   const handleApplyAccessCode = async () => {
-    if (!quizId) return;
+    if (!quizId || !newAccessCode.trim()) return;
     const hash = await hashAccessCode(quizId, newAccessCode);
     setAccessCodeHash(hash);
     setNewAccessCode('');
+    markDirty();
+  };
+
+  const handleGenerateAccessCode = async () => {
+    if (!quizId) return;
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let generated = '';
+    for (let i = 0; i < 6; i += 1) {
+      generated += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    setNewAccessCode(generated);
+    setShowAccessCode(true);
+    const hash = await hashAccessCode(quizId, generated);
+    setAccessCodeHash(hash);
     markDirty();
   };
 
@@ -371,6 +490,63 @@ export const QuizBuilderPage: React.FC = () => {
     setAccessCodeHash('');
     setNewAccessCode('');
     markDirty();
+  };
+
+  const handleQuickSetDates = (modeType: 'hour' | 'day' | 'clear') => {
+    if (modeType === 'clear') {
+      setStartAtStr('');
+      setEndAtStr('');
+      markDirty();
+      return;
+    }
+    const now = new Date();
+    const offsetMs = modeType === 'hour' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const end = new Date(now.getTime() + offsetMs);
+    setStartAtStr(toDateTimeLocalValue(now));
+    setEndAtStr(toDateTimeLocalValue(end));
+    markDirty();
+  };
+
+  const handleConfirmResetRecommendedSettings = () => {
+    setTimeLimitMinutes(0);
+    setStartAtStr('');
+    setEndAtStr('');
+    setAttemptLimitPerEmail(false);
+    setTabSwitchTracking(true);
+    setShuffleQuestions(false);
+    setShuffleOptions(false);
+    setPassPercent(50);
+    setShowScoreImmediately(true);
+    setShowAnswersAfterSubmit(false);
+    setShowLeaderboard(false);
+    setAnonymizeLeaderboard(false);
+    setPrivacyNotice(DEFAULT_PRIVACY_NOTICE);
+    setShowResetSettingsModal(false);
+    markDirty();
+  };
+
+  const handleDuplicateQuiz = async () => {
+    if (!quizId || !user || duplicatingQuiz || isUploadingImages) return;
+    setDuplicatingQuiz(true);
+    setSaveError(null);
+    try {
+      if (isDirty) {
+        await performSave();
+      }
+      const newId = await duplicateQuiz(quizId, user.uid);
+      navigate(`/quiz/${newId}/edit`);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to duplicate quiz.');
+    } finally {
+      setDuplicatingQuiz(false);
+    }
+  };
+
+  const handleDeleteQuizConfirm = async () => {
+    if (!quizMeta || !user) return;
+    await deleteQuizCompletely(quizMeta, user.uid);
+    setShowDeleteQuizModal(false);
+    navigate('/dashboard');
   };
 
   const handleAddQuestion = (type: QuestionType = 'single') => {
@@ -382,6 +558,12 @@ export const QuizBuilderPage: React.FC = () => {
         ? [
             { id: generateId('opt'), text: 'True', isCorrect: true, position: 0 },
             { id: generateId('opt'), text: 'False', isCorrect: false, position: 1 },
+          ]
+        : type === 'truths_lie'
+        ? [
+            { id: generateId('opt'), text: 'Statement 1', isCorrect: true, position: 0 },
+            { id: generateId('opt'), text: 'Statement 2', isCorrect: false, position: 1 },
+            { id: generateId('opt'), text: 'Statement 3', isCorrect: false, position: 2 },
           ]
         : [
             { id: generateId('opt'), text: 'Option 1', isCorrect: true, position: 0 },
@@ -418,6 +600,30 @@ export const QuizBuilderPage: React.FC = () => {
               { id: generateId('opt'), text: 'True', isCorrect: true, position: 0 },
               { id: generateId('opt'), text: 'False', isCorrect: false, position: 1 },
             ];
+          } else if (patch.type === 'truths_lie') {
+            const baseOpts =
+              q.type === 'short' || q.type === 'truefalse' ? [] : q.options.slice(0, 3);
+            const built = [0, 1, 2].map((pos) => {
+              const existing = baseOpts[pos];
+              return {
+                id: existing?.id || generateId('opt'),
+                text: existing?.text || `Statement ${pos + 1}`,
+                isCorrect: existing?.isCorrect ?? false,
+                position: pos,
+              };
+            });
+            let hasLie = false;
+            const normalized = built.map((opt) => {
+              if (opt.isCorrect && !hasLie) {
+                hasLie = true;
+                return opt;
+              }
+              return { ...opt, isCorrect: false };
+            });
+            if (!hasLie) {
+              normalized[0] = { ...normalized[0], isCorrect: true };
+            }
+            updated.options = normalized;
           } else if (q.type === 'short' || q.type === 'truefalse') {
             updated.options = [
               { id: generateId('opt'), text: 'Option 1', isCorrect: true, position: 0 },
@@ -512,7 +718,7 @@ export const QuizBuilderPage: React.FC = () => {
     setQuestions((prev) =>
       prev.map((q, i) => {
         if (i !== qIndex) return q;
-        const isSingle = q.type === 'single' || q.type === 'truefalse';
+        const isSingle = q.type === 'single' || q.type === 'truefalse' || q.type === 'truths_lie';
         const nextOpts = q.options.map((o, oi) => {
           if (isSingle) {
             return { ...o, isCorrect: oi === optIndex };
@@ -632,6 +838,14 @@ export const QuizBuilderPage: React.FC = () => {
     navigate(`/preview/${quizId}`);
   };
 
+  const handleOpenShare = async () => {
+    if (!quizId || isUploadingImages) return;
+    if (isDirty) {
+      await performSave();
+    }
+    navigate(`/quiz/${quizId}/share`);
+  };
+
   const handlePublish = async () => {
     if (!quizId || !user || publishing || isUploadingImages) return;
     if (validationErrors.length > 0) {
@@ -653,7 +867,7 @@ export const QuizBuilderPage: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
         <Navbar />
         <FullPageSpinner label="Loading quiz builder..." />
       </div>
@@ -663,10 +877,10 @@ export const QuizBuilderPage: React.FC = () => {
   if (loadError || !quizMeta) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground />
+        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
         <Navbar />
         <div className="w-full max-w-full sm:max-w-lg mx-auto px-4 mt-8 sm:mt-12">
-          <div className="p-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl shadow-sm text-center space-y-4">
+          <div className="p-6 ql-card text-center space-y-4">
             <p className="text-sm font-medium text-red-700 dark:text-red-400 wrap-anywhere">
               {loadError || 'Quiz not found'}
             </p>
@@ -691,13 +905,13 @@ export const QuizBuilderPage: React.FC = () => {
   const previewLightOverlay = previewAppearance.isLightText;
 
   const inputClass =
-    'w-full px-3.5 py-2.5 text-base sm:text-sm bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
+    'w-full px-3.5 py-2.5 text-base sm:text-sm bg-white/95 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 dark:focus:ring-blue-400/35 dark:focus:border-blue-400';
   const smallInputClass =
-    'w-full px-3 py-2 text-base sm:text-sm bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
+    'w-full px-3 py-2 text-base sm:text-sm bg-white/95 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 dark:focus:ring-blue-400/35 dark:focus:border-blue-400';
 
   return (
     <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
-      <PainterlyBackground />
+      <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
       <Navbar />
 
       {/* Builder Toolbar */}
@@ -722,7 +936,7 @@ export const QuizBuilderPage: React.FC = () => {
               type="button"
               onClick={performSave}
               disabled={saveStatus === 'saving' || isUploadingImages}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+              className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
               {isUploadingImages ? 'Uploading...' : 'Save'}
@@ -731,25 +945,27 @@ export const QuizBuilderPage: React.FC = () => {
               type="button"
               onClick={handlePreview}
               disabled={isUploadingImages}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+              className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
             >
               <Eye className="w-3.5 h-3.5" />
               Preview
             </button>
             {quizMeta.status === 'published' && quizMeta.slug ? (
-              <Link
-                to={`/quiz/${quizId}/share`}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap"
+              <button
+                type="button"
+                onClick={handleOpenShare}
+                disabled={isUploadingImages}
+                className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 Share & Status
-              </Link>
+              </button>
             ) : (
               <button
                 type="button"
                 onClick={handlePublish}
                 disabled={publishing || isUploadingImages}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60 whitespace-nowrap"
+                className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
               >
                 {publishing ? (
                   <InlineSpinner className="w-3.5 h-3.5" />
@@ -769,18 +985,18 @@ export const QuizBuilderPage: React.FC = () => {
               { id: 'details', label: 'Details' },
               { id: 'questions', label: `Questions (${questions.length})` },
               { id: 'formFields', label: 'Form Fields' },
-              { id: 'settings', label: 'Settings' },
               { id: 'theme', label: 'Theme' },
               { id: 'feedback', label: `Feedback (${feedbackQuestions.length})` },
+              { id: 'settings', label: 'Settings' },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 sm:px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 sm:px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-200 whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
-                  ? 'border-slate-900 dark:border-slate-100 text-slate-900 dark:text-white'
+                  ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400 font-semibold'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
@@ -790,7 +1006,7 @@ export const QuizBuilderPage: React.FC = () => {
         </div>
       </div>
 
-      <main className="w-full max-w-full lg:max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="w-full max-w-full lg:max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 ql-page-enter">
         {saveError && (
           <div
             role="alert"
@@ -816,7 +1032,7 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 1: DETAILS */}
         {activeTab === 'details' && (
-          <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-6 shadow-sm">
+          <section key="tab-details" className="ql-card p-5 sm:p-6 space-y-6 ql-page-enter">
             <div className="space-y-4">
               <div>
                 <label
@@ -836,6 +1052,14 @@ export const QuizBuilderPage: React.FC = () => {
                   maxLength={160}
                   className={inputClass}
                 />
+                <div className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                    Short link preview:
+                  </span>
+                  <span className="font-mono font-semibold text-blue-700 dark:text-blue-400 wrap-anywhere">
+                    {liveShortPreviewDisplayUrl}
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -1024,8 +1248,8 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 2: QUESTIONS */}
         {activeTab === 'questions' && (
-          <section className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 shadow-sm">
+          <section key="tab-questions" className="space-y-6 ql-page-enter">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 ql-card p-4">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 Add questions and mark correct answers. Answer keys are never exposed to students.
               </p>
@@ -1035,6 +1259,7 @@ export const QuizBuilderPage: React.FC = () => {
                     { type: 'single', label: '+ Single choice' },
                     { type: 'multiple', label: '+ Multiple choice' },
                     { type: 'truefalse', label: '+ True / False' },
+                    { type: 'truths_lie', label: '+ Two truths & 1 lie' },
                     { type: 'short', label: '+ Short text' },
                   ] as const
                 ).map((item) => (
@@ -1042,7 +1267,7 @@ export const QuizBuilderPage: React.FC = () => {
                     key={item.type}
                     type="button"
                     onClick={() => handleAddQuestion(item.type)}
-                    className="w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="ql-btn-secondary w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
                     {item.label}
                   </button>
@@ -1051,14 +1276,14 @@ export const QuizBuilderPage: React.FC = () => {
             </div>
 
             {questions.length === 0 ? (
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-10 text-center space-y-3 shadow-sm">
+              <div className="ql-card p-10 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   No questions yet.
                 </p>
                 <button
                   type="button"
                   onClick={() => handleAddQuestion('single')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                  className="ql-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold"
                 >
                   <Plus className="w-4 h-4" />
                   Add first question
@@ -1069,7 +1294,7 @@ export const QuizBuilderPage: React.FC = () => {
                 {questions.map((q, qIdx) => (
                   <div
                     key={q.id}
-                    className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-5 shadow-sm"
+                    className="ql-card p-5 sm:p-6 space-y-5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                       <div className="flex items-center gap-3">
@@ -1087,6 +1312,7 @@ export const QuizBuilderPage: React.FC = () => {
                           <option value="single">Single choice</option>
                           <option value="multiple">Multiple choice</option>
                           <option value="truefalse">True / False</option>
+                          <option value="truths_lie">Two truths and one lie</option>
                           <option value="short">Short text</option>
                         </select>
                       </div>
@@ -1226,19 +1452,21 @@ export const QuizBuilderPage: React.FC = () => {
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                            Options (
-                            {q.type === 'multiple'
-                              ? 'check all correct answers'
-                              : 'mark one correct answer'}
-                            )
+                            {q.type === 'truths_lie'
+                              ? 'Statements (enter 3 statements and mark the 1 lie)'
+                              : `Options (${
+                                  q.type === 'multiple'
+                                    ? 'check all correct answers'
+                                    : 'mark one correct answer'
+                                })`}
                           </span>
-                          {q.type !== 'truefalse' && (
+                          {q.type !== 'truefalse' && q.type !== 'truths_lie' && (
                             <button
                               type="button"
                               onClick={() => handleAddOption(qIdx)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               Add option
@@ -1248,23 +1476,43 @@ export const QuizBuilderPage: React.FC = () => {
 
                         {q.options.map((opt, optIdx) => (
                           <div key={opt.id} className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCorrectOption(qIdx, optIdx)}
-                              aria-label={`Mark option ${optIdx + 1} as correct`}
-                              aria-pressed={opt.isCorrect}
-                              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                                opt.isCorrect
-                                  ? 'bg-emerald-600 border-emerald-600 text-white'
-                                  : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-400 hover:border-slate-500'
-                              }`}
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
+                            {q.type === 'truths_lie' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCorrectOption(qIdx, optIdx)}
+                                aria-label={`Mark statement ${optIdx + 1} as the lie`}
+                                aria-pressed={opt.isCorrect}
+                                className={`px-2.5 h-9 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors ${
+                                  opt.isCorrect
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{opt.isCorrect ? 'The lie' : 'Truth'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCorrectOption(qIdx, optIdx)}
+                                aria-label={`Mark option ${optIdx + 1} as correct`}
+                                aria-pressed={opt.isCorrect}
+                                className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                                  opt.isCorrect
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-400 hover:border-slate-500'
+                                }`}
+                              >
+                                <Check className="w-4 h-4" />
+                              </button>
+                            )}
                             <input
                               type="text"
                               value={opt.text}
                               disabled={q.type === 'truefalse'}
+                              placeholder={
+                                q.type === 'truths_lie' ? `Statement ${optIdx + 1}` : undefined
+                              }
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setQuestions((prev) =>
@@ -1281,18 +1529,20 @@ export const QuizBuilderPage: React.FC = () => {
                                 );
                                 markDirty();
                               }}
-                              className="flex-1 px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-50 dark:disabled:bg-slate-800/40"
+                              className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-50 dark:disabled:bg-slate-800/40"
                             />
-                            {q.type !== 'truefalse' && q.options.length > 2 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveOption(qIdx, optIdx)}
-                                aria-label="Remove option"
-                                className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
+                            {q.type !== 'truefalse' &&
+                              q.type !== 'truths_lie' &&
+                              q.options.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveOption(qIdx, optIdx)}
+                                  aria-label="Remove option"
+                                  className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg shrink-0"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                           </div>
                         ))}
                       </div>
@@ -1306,8 +1556,8 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 3: FORM FIELDS */}
         {activeTab === 'formFields' && (
-          <section className="space-y-6">
-            <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-4 shadow-sm">
+          <section key="tab-formFields" className="space-y-6 ql-page-enter">
+            <div className="ql-card p-5 sm:p-6 space-y-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   Respondent Form Fields
@@ -1416,7 +1666,7 @@ export const QuizBuilderPage: React.FC = () => {
             {/* Add Custom Field */}
             <form
               onSubmit={handleAddCustomField}
-              className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-4 shadow-sm"
+              className="ql-card p-5 sm:p-6 space-y-4"
             >
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Add Custom Field
@@ -1492,7 +1742,7 @@ export const QuizBuilderPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={!customLabel.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50"
+                className="ql-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-semibold disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" />
                 Add field
@@ -1501,129 +1751,629 @@ export const QuizBuilderPage: React.FC = () => {
           </section>
         )}
 
-        {/* TAB 4: SETTINGS */}
+        {/* TAB 6: SETTINGS */}
         {activeTab === 'settings' && (
-          <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-6 shadow-sm">
-            <div className="grid sm:grid-cols-2 gap-6">
+          <section key="tab-settings" className="space-y-6 ql-page-enter">
+            {/* Top Status & Reset Bar */}
+            <div className="ql-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Quiz Settings
+                </h2>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {isUploadingImages && 'Uploading image...'}
+                  {!isUploadingImages && saveStatus === 'saving' && 'Saving...'}
+                  {!isUploadingImages && saveStatus === 'saved' && 'Saved'}
+                  {!isUploadingImages && saveStatus === 'unsaved' && 'Unsaved changes'}
+                  {!isUploadingImages && saveStatus === 'error' && 'Save error'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetSettingsModal(true)}
+                className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset to recommended
+              </button>
+            </div>
+
+            {/* Section 1: Quiz timing */}
+            <div className="ql-card p-5 sm:p-6 space-y-5">
               <div>
-                <label
-                  htmlFor="setting-time"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Quiz timing
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Set when this quiz opens and closes, and how long students have to finish.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="settings-start-at"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Start date &amp; time
+                  </label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                    Leave blank to let students start immediately.
+                  </p>
+                  <input
+                    id="settings-start-at"
+                    type="datetime-local"
+                    value={startAtStr}
+                    onChange={(e) => {
+                      setStartAtStr(e.target.value);
+                      markDirty();
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="settings-end-at"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    End date &amp; time
+                  </label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                    Leave blank to keep the quiz open until you close it.
+                  </p>
+                  <input
+                    id="settings-end-at"
+                    type="datetime-local"
+                    value={endAtStr}
+                    onChange={(e) => {
+                      setEndAtStr(e.target.value);
+                      markDirty();
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleQuickSetDates('hour')}
+                  className="ql-btn-secondary w-full sm:w-auto px-3 py-2 min-h-[38px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
                 >
-                  Time Limit (minutes, 0 = no limit)
-                </label>
+                  Open now for 1 hour
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickSetDates('day')}
+                  className="ql-btn-secondary w-full sm:w-auto px-3 py-2 min-h-[38px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  Open for 1 day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickSetDates('clear')}
+                  className="ql-btn-secondary w-full sm:w-auto px-3 py-2 min-h-[38px] text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  Clear dates
+                </button>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label
+                      htmlFor="setting-time-slider"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Time limit
+                    </label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Set total minutes per attempt, or 0 for no time limit.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {timeLimitMinutes === 0 ? 'No limit' : `${timeLimitMinutes} min`}
+                    </span>
+                    <input
+                      id="setting-time"
+                      aria-label="Time limit in minutes"
+                      type="number"
+                      min={0}
+                      max={1440}
+                      value={timeLimitMinutes}
+                      onChange={(e) => {
+                        setTimeLimitMinutes(
+                          Math.min(1440, Math.max(0, Number(e.target.value) || 0))
+                        );
+                        markDirty();
+                      }}
+                      className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                </div>
                 <input
-                  id="setting-time"
-                  type="number"
+                  id="setting-time-slider"
+                  type="range"
                   min={0}
-                  max={1440}
-                  value={timeLimitMinutes}
+                  max={180}
+                  step={5}
+                  value={Math.min(180, timeLimitMinutes)}
                   onChange={(e) => {
                     setTimeLimitMinutes(Math.max(0, Number(e.target.value) || 0));
                     markDirty();
                   }}
-                  className={`${inputClass} tabular-nums`}
+                  className="w-full accent-slate-900 dark:accent-blue-400"
                 />
               </div>
+            </div>
+
+            {/* Section 2: Access */}
+            <div className="ql-card p-5 sm:p-6 space-y-4">
               <div>
-                <label
-                  htmlFor="setting-pass"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
-                >
-                  Pass Mark Percentage (%)
-                </label>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Access</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Control who can enter the quiz and track student focus during attempts.
+                </p>
+              </div>
+
+              <div className="space-y-3 pb-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label
+                      htmlFor="settings-access-code"
+                      className="block text-sm font-medium text-slate-900 dark:text-slate-100"
+                    >
+                      Access code
+                    </label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {accessCodeHash
+                        ? 'An access code is active; students must enter it before starting.'
+                        : 'Optional passcode students must enter before they can open the quiz.'}
+                    </p>
+                  </div>
+                  {accessCodeHash && (
+                    <button
+                      type="button"
+                      onClick={handleClearAccessCode}
+                      className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline self-start sm:self-center shrink-0"
+                    >
+                      Remove code
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      id="settings-access-code"
+                      type={showAccessCode ? 'text' : 'password'}
+                      value={newAccessCode}
+                      onChange={(e) => setNewAccessCode(e.target.value)}
+                      placeholder={
+                        accessCodeHash
+                          ? 'Enter new code to replace active code'
+                          : 'Enter access code (e.g. CS101)'
+                      }
+                      className="w-full pl-3.5 pr-11 py-2.5 min-h-[44px] text-base sm:text-sm bg-white/95 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/35"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAccessCode((prev) => !prev)}
+                      aria-label={showAccessCode ? 'Hide access code' : 'Show access code'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg"
+                    >
+                      {showAccessCode ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateAccessCode}
+                    className="ql-btn-secondary w-full sm:w-auto px-3.5 py-2.5 min-h-[44px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    Generate code
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyAccessCode}
+                    disabled={!newAccessCode.trim()}
+                    className="ql-btn-primary w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Set code
+                  </button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-slate-200/80 dark:border-slate-800/80">
+                <SettingsSwitchRow
+                  id="attempt-limit"
+                  label="Limit attempts per email"
+                  help="Allow each email address to submit only one response."
+                  checked={attemptLimitPerEmail}
+                  onChange={(checked) => {
+                    setAttemptLimitPerEmail(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="tab-switch"
+                  label="Track tab switches"
+                  help="Count how many times a student leaves the quiz window during an attempt."
+                  checked={tabSwitchTracking}
+                  onChange={(checked) => {
+                    setTabSwitchTracking(checked);
+                    markDirty();
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Section 3: Question and answer behavior */}
+            <div className="ql-card p-5 sm:p-6 space-y-2">
+              <div className="pb-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Question and answer behavior
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Control how questions and choices appear during each student session.
+                </p>
+              </div>
+              <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                <SettingsSwitchRow
+                  id="shuffle-q"
+                  label="Shuffle questions"
+                  help="Present questions in a randomized order once per student session."
+                  checked={shuffleQuestions}
+                  onChange={(checked) => {
+                    setShuffleQuestions(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="shuffle-opt"
+                  label="Shuffle answer options"
+                  help="Randomize option order inside choice questions once per session."
+                  checked={shuffleOptions}
+                  onChange={(checked) => {
+                    setShuffleOptions(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="allow-going-back"
+                  label="Allow going back to earlier questions"
+                  help="Lock quiz navigation so answers stay final once submitted."
+                  checked={false}
+                  disabled
+                  note="Quizzes move forward only."
+                />
+              </div>
+            </div>
+
+            {/* Section 4: Results and scoring */}
+            <div className="ql-card p-5 sm:p-6 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Results and scoring
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Decide passing score thresholds and what students see after finishing.
+                </p>
+              </div>
+
+              <div className="space-y-2 pb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label
+                      htmlFor="setting-pass-slider"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Pass mark
+                    </label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Minimum percentage required for a response to count as Passed.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {passPercent}%
+                    </span>
+                    <input
+                      id="setting-pass"
+                      aria-label="Pass mark percentage"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={passPercent}
+                      onChange={(e) => {
+                        setPassPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)));
+                        markDirty();
+                      }}
+                      className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                </div>
                 <input
-                  id="setting-pass"
-                  type="number"
+                  id="setting-pass-slider"
+                  type="range"
                   min={0}
                   max={100}
+                  step={1}
                   value={passPercent}
                   onChange={(e) => {
                     setPassPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)));
                     markDirty();
                   }}
-                  className={`${inputClass} tabular-nums`}
+                  className="w-full accent-slate-900 dark:accent-blue-400"
+                />
+              </div>
+
+              <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-slate-200/80 dark:border-slate-800/80">
+                <SettingsSwitchRow
+                  id="show-score"
+                  label="Show score immediately"
+                  help="Display total score and pass status as soon as the quiz is graded."
+                  checked={showScoreImmediately}
+                  onChange={(checked) => {
+                    setShowScoreImmediately(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="show-answers"
+                  label="Show correct answers after submitting"
+                  help="Let students review their answers alongside the correct ones after grading."
+                  checked={showAnswersAfterSubmit}
+                  onChange={(checked) => {
+                    setShowAnswersAfterSubmit(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="show-leaderboard"
+                  label="Show leaderboard"
+                  help="Enable leaderboard rankings on results and response summaries."
+                  checked={showLeaderboard}
+                  onChange={(checked) => {
+                    setShowLeaderboard(checked);
+                    markDirty();
+                  }}
+                />
+                <SettingsSwitchRow
+                  id="anonymize-leaderboard"
+                  label="Anonymize student names on leaderboard"
+                  help="Mask student names as initials when leaderboard standings are shown."
+                  checked={anonymizeLeaderboard}
+                  onChange={(checked) => {
+                    setAnonymizeLeaderboard(checked);
+                    markDirty();
+                  }}
                 />
               </div>
             </div>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
-              {(
-                [
-                  {
-                    id: 'attempt-limit',
-                    label: 'One attempt per email address',
-                    desc: 'Block duplicate submissions from the same student email.',
-                    value: attemptLimitPerEmail,
-                    setter: setAttemptLimitPerEmail,
-                  },
-                  {
-                    id: 'shuffle-q',
-                    label: 'Shuffle question order',
-                    desc: 'Randomize question sequence once per student session.',
-                    value: shuffleQuestions,
-                    setter: setShuffleQuestions,
-                  },
-                  {
-                    id: 'shuffle-opt',
-                    label: 'Shuffle answer option order',
-                    desc: 'Randomize options within choice questions once per session.',
-                    value: shuffleOptions,
-                    setter: setShuffleOptions,
-                  },
-                  {
-                    id: 'show-score',
-                    label: 'Show score to students immediately',
-                    desc: 'If disabled, students see only the thank-you message.',
-                    value: showScoreImmediately,
-                    setter: setShowScoreImmediately,
-                  },
-                  {
-                    id: 'show-answers',
-                    label: 'Show correct answers after submitting',
-                    desc: 'Reveal per-question right/wrong review only after grading completes.',
-                    value: showAnswersAfterSubmit,
-                    setter: setShowAnswersAfterSubmit,
-                  },
-                  {
-                    id: 'tab-switch',
-                    label: 'Tab-switch detection',
-                    desc: 'Count how many times the student leaves the quiz tab during their attempt.',
-                    value: tabSwitchTracking,
-                    setter: setTabSwitchTracking,
-                  },
-                ] as const
-              ).map((item) => (
-                <div key={item.id} className="py-4 flex items-center justify-between gap-4">
-                  <div>
+            {/* Section 5: Messages */}
+            <div className="ql-card p-5 sm:p-6 space-y-5">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Messages</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Customize what students read before they begin and after they submit.
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="settings-welcome-msg"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Welcome message
+                  </label>
+                  <span className="text-xs font-mono tabular-nums text-slate-400">
+                    {welcomeMessage.length} / 2000
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                  Shown on the start screen before the student clicks Start Quiz.
+                </p>
+                <textarea
+                  id="settings-welcome-msg"
+                  rows={2}
+                  maxLength={2000}
+                  value={welcomeMessage}
+                  onChange={(e) => {
+                    setWelcomeMessage(e.target.value);
+                    markDirty();
+                  }}
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
                     <label
-                      htmlFor={item.id}
-                      className="text-sm font-medium text-slate-900 dark:text-slate-100"
+                      htmlFor="settings-thankyou-msg"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-300"
                     >
-                      {item.label}
+                      Thank-you message
                     </label>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
+                    <span className="text-xs font-mono tabular-nums text-slate-400">
+                      {thankYouMessage.length} / 2000
+                    </span>
                   </div>
-                  <input
-                    id={item.id}
-                    type="checkbox"
-                    checked={item.value}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                    Main heading displayed after submission.
+                  </p>
+                  <textarea
+                    id="settings-thankyou-msg"
+                    rows={2}
+                    maxLength={2000}
+                    value={thankYouMessage}
                     onChange={(e) => {
-                      item.setter(e.target.checked);
+                      setThankYouMessage(e.target.value);
                       markDirty();
                     }}
-                    className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 shrink-0"
+                    className={inputClass}
                   />
                 </div>
-              ))}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="settings-result-msg"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Result message
+                    </label>
+                    <span className="text-xs font-mono tabular-nums text-slate-400">
+                      {resultMessage.length} / 2000
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                    Supporting note shown beneath the thank-you heading.
+                  </p>
+                  <textarea
+                    id="settings-result-msg"
+                    rows={2}
+                    maxLength={2000}
+                    value={resultMessage}
+                    onChange={(e) => {
+                      setResultMessage(e.target.value);
+                      markDirty();
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 6: Sharing and privacy */}
+            <div className="ql-card p-5 sm:p-6 space-y-5">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Sharing and privacy
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Copy your quiz link, adjust custom links on Share, and edit the privacy notice.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                <div className="min-w-0">
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">
+                    Public quiz link
+                  </span>
+                  <span className="font-mono text-sm font-semibold text-blue-700 dark:text-blue-400 wrap-anywhere">
+                    /{quizMeta.slug || liveShortPreviewSlug}
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const fullUrl = formatPublicQuizUrl(
+                        quizMeta.slug || liveShortPreviewSlug,
+                        true
+                      );
+                      await navigator.clipboard.writeText(fullUrl);
+                      setCopiedSettingsLink(true);
+                      setTimeout(() => setCopiedSettingsLink(false), 2000);
+                    }}
+                    className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {copiedSettingsLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        Copy link
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenShare}
+                    className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Open Share page
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="settings-privacy-notice"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Privacy notice
+                  </label>
+                  <span className="text-xs font-mono tabular-nums text-slate-400">
+                    {privacyNotice.length} / 1000
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                  Shown above the consent checkbox on the student entry screen.
+                </p>
+                <textarea
+                  id="settings-privacy-notice"
+                  rows={3}
+                  maxLength={1000}
+                  value={privacyNotice}
+                  onChange={(e) => {
+                    setPrivacyNotice(e.target.value);
+                    markDirty();
+                  }}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* Section 7: Danger zone */}
+            <div className="ql-card p-5 sm:p-6 space-y-4 border-red-200/80 dark:border-red-900/50">
+              <div>
+                <h3 className="text-sm font-semibold text-red-700 dark:text-red-400">
+                  Danger zone
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Create a fresh draft copy of this quiz or permanently remove it and all responses.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleDuplicateQuiz}
+                  disabled={duplicatingQuiz || isUploadingImages}
+                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {duplicatingQuiz ? <InlineSpinner className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {duplicatingQuiz ? 'Duplicating...' : 'Duplicate quiz'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteQuizModal(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete quiz
+                </button>
+              </div>
             </div>
           </section>
         )}
 
         {/* TAB 5: THEME */}
         {activeTab === 'theme' && (
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6 shadow-sm">
+          <section key="tab-theme" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ql-page-enter">
+            <div className="lg:col-span-6 ql-card p-5 sm:p-6 space-y-6">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   Public Quiz Theme
@@ -2327,7 +3077,7 @@ export const QuizBuilderPage: React.FC = () => {
                     />
                     <div
                       className="absolute -bottom-12 -right-10 w-44 h-44 rounded-full blur-2xl opacity-55 pointer-events-none"
-                      style={{ backgroundColor: previewPaletteVariant.blobs[3] }}
+                      style={{ backgroundColor: previewPaletteVariant.blobs[2] }}
                     />
                   </>
                 )}
@@ -2349,58 +3099,62 @@ export const QuizBuilderPage: React.FC = () => {
                 )}
 
                 <div
-                  className={`relative z-10 rounded-xl border p-5 space-y-4 transition-colors ${previewAppearance.cardSurfaceClass}`}
+                  className={`relative z-10 rounded-2xl border overflow-hidden transition-colors ${previewAppearance.cardSurfaceClass}`}
                   style={previewAppearance.cardSurfaceStyle}
                 >
                   {theme.bannerUrl && isSafeImageSource(theme.bannerUrl) && (
                     <SafeImage
                       src={theme.bannerUrl}
                       alt="Banner preview"
-                      className="w-full h-28 object-cover rounded-lg"
+                      className="w-full aspect-video sm:aspect-[16/6] object-cover object-center block"
                     />
                   )}
-                  <div className="flex items-center gap-3">
-                    {theme.logoUrl && isSafeImageSource(theme.logoUrl) && (
+                  <div className="p-5 space-y-4">
+                    <div className="flex flex-col min-[360px]:flex-row min-[360px]:items-center gap-3 sm:gap-4">
+                      {theme.logoUrl && isSafeImageSource(theme.logoUrl) && (
+                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/95 border border-slate-200/80 p-1.5 sm:p-2 shrink-0 flex items-center justify-center shadow-xs">
+                          <SafeImage
+                            src={theme.logoUrl}
+                            alt="Logo preview"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      )}
+                      <h3
+                        className="flex-1 min-w-0 wrap-anywhere"
+                        style={previewAppearance.titleStyle}
+                      >
+                        {title || 'Untitled Quiz'}
+                      </h3>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
+                      <div
+                        className="h-full w-2/3 rounded-full"
+                        style={{ backgroundColor: previewAppearance.accentColor }}
+                      />
+                    </div>
+                    {theme.welcomeCoverUrl && isSafeImageSource(theme.welcomeCoverUrl) && (
                       <SafeImage
-                        src={theme.logoUrl}
-                        alt="Logo preview"
-                        className="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
+                        src={theme.welcomeCoverUrl}
+                        alt="Welcome cover preview"
+                        className="w-full max-w-full max-h-40 object-cover object-center rounded-lg"
                       />
                     )}
-                    <h3
-                      className="flex-1 min-w-0 wrap-anywhere"
-                      style={previewAppearance.titleStyle}
+                    <p className="opacity-90 wrap-anywhere" style={previewAppearance.bodyStyle}>
+                      {welcomeMessage || 'Welcome! Please fill in your details below to begin.'}
+                    </p>
+                    <button
+                      type="button"
+                      className="w-full py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-95"
+                      style={{
+                        backgroundColor: previewAppearance.buttonColor,
+                        color: previewAppearance.buttonTextColor,
+                        fontFamily: previewAppearance.fontFamilyCss,
+                      }}
                     >
-                      {title || 'Untitled Quiz'}
-                    </h3>
+                      Start Quiz
+                    </button>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
-                    <div
-                      className="h-full w-2/3 rounded-full"
-                      style={{ backgroundColor: previewAppearance.accentColor }}
-                    />
-                  </div>
-                  {theme.welcomeCoverUrl && isSafeImageSource(theme.welcomeCoverUrl) && (
-                    <SafeImage
-                      src={theme.welcomeCoverUrl}
-                      alt="Welcome cover preview"
-                      className="w-full h-24 object-cover rounded-lg"
-                    />
-                  )}
-                  <p className="opacity-90 wrap-anywhere" style={previewAppearance.bodyStyle}>
-                    {welcomeMessage || 'Welcome! Please fill in your details below to begin.'}
-                  </p>
-                  <button
-                    type="button"
-                    className="w-full py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-95"
-                    style={{
-                      backgroundColor: previewAppearance.buttonColor,
-                      color: previewAppearance.buttonTextColor,
-                      fontFamily: previewAppearance.fontFamilyCss,
-                    }}
-                  >
-                    Start Quiz
-                  </button>
                 </div>
               </div>
             </div>
@@ -2409,8 +3163,8 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 6: FEEDBACK (Section F) */}
         {activeTab === 'feedback' && (
-          <section className="space-y-6">
-            <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5 shadow-sm">
+          <section key="tab-feedback" className="space-y-6 ql-page-enter">
+            <div className="ql-card p-5 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800/80 pb-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -2482,7 +3236,7 @@ export const QuizBuilderPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 ql-card p-4">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 Add questions for students to rate or comment on after completing the quiz.
               </p>
@@ -2500,7 +3254,7 @@ export const QuizBuilderPage: React.FC = () => {
                     key={item.type}
                     type="button"
                     onClick={() => handleAddFeedbackQuestion(item.type)}
-                    className="w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="ql-btn-secondary w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
                     {item.label}
                   </button>
@@ -2509,7 +3263,7 @@ export const QuizBuilderPage: React.FC = () => {
             </div>
 
             {feedbackQuestions.length === 0 ? (
-              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-10 text-center space-y-3 shadow-sm">
+              <div className="ql-card p-8 sm:p-10 text-center space-y-3">
                 <Star className="w-7 h-7 text-amber-500 mx-auto" />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   No feedback questions yet.
@@ -2517,7 +3271,7 @@ export const QuizBuilderPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleAddFeedbackQuestion('rating')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                  className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold"
                 >
                   <Plus className="w-4 h-4" />
                   Add 5-star rating question
@@ -2528,7 +3282,7 @@ export const QuizBuilderPage: React.FC = () => {
                 {feedbackQuestions.map((fq, idx) => (
                   <div
                     key={fq.id}
-                    className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-4 shadow-sm"
+                    className="ql-card p-5 space-y-4"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                       <div className="flex flex-wrap items-center gap-3">
@@ -2668,6 +3422,54 @@ export const QuizBuilderPage: React.FC = () => {
           </section>
         )}
       </main>
+
+      {showResetSettingsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-settings-modal-title"
+        >
+          <div className="ql-card max-w-md w-full p-6 space-y-4">
+            <h2
+              id="reset-settings-modal-title"
+              className="text-base font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Reset settings to recommended defaults?
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              This resets timing, attempt limits, shuffling, pass mark (50%), score visibility,
+              leaderboard options, and the privacy notice. Your questions and title are kept.
+            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowResetSettingsModal(false)}
+                className="w-full sm:w-auto px-4 py-2.5 min-h-[42px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmResetRecommendedSettings}
+                className="ql-btn-primary w-full sm:w-auto px-4 py-2.5 min-h-[42px] text-sm font-semibold"
+              >
+                Reset settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDeleteModal
+        isOpen={showDeleteQuizModal}
+        title="Delete this quiz permanently?"
+        description="This permanently deletes the quiz, all questions, student responses, feedback, and public links. This action cannot be undone."
+        requireTypedTitle={title || quizMeta.title}
+        confirmLabel="Delete quiz"
+        onCancel={() => setShowDeleteQuizModal(false)}
+        onConfirm={handleDeleteQuizConfirm}
+      />
     </div>
   );
 };
