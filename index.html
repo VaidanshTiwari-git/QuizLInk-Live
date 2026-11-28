@@ -28,12 +28,24 @@
       (function () {
         try {
           var mode = localStorage.getItem('quizlink_theme_mode');
-          if (mode !== 'light' && mode !== 'dark') {
+          if (mode !== 'light' && mode !== 'dark' && mode !== 'custom' && mode !== 'gradient') {
             mode = 'light';
+          }
+          var isDark = mode === 'dark';
+          if (mode === 'custom') {
+            var hex = (localStorage.getItem('quizlink_custom_theme_color') || '#3b82f6').replace('#', '');
+            if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+              var r = parseInt(hex.slice(0, 2), 16) / 255;
+              var g = parseInt(hex.slice(2, 4), 16) / 255;
+              var b = parseInt(hex.slice(4, 6), 16) / 255;
+              var lin = function (v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+              var lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+              isDark = lum < 0.34;
+            }
           }
           var root = document.documentElement;
           root.setAttribute('data-theme', mode);
-          if (mode === 'dark') {
+          if (isDark) {
             root.classList.add('dark');
           } else {
             root.classList.remove('dark');

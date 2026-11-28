@@ -184,7 +184,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const navigate = useNavigate();
   const isPreview = isPreviewRoute || searchParams.get('preview') === '1';
   const { user, loading: authLoading } = useAuth();
-  const { mode } = useTheme();
+  const { isDarkSurface } = useTheme();
 
   const [stage, setStage] = useState<Stage>('loading');
   const [unavailableTitle, setUnavailableTitle] = useState('Quiz not available');
@@ -949,7 +949,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const validWhatsappUrl = isValidHttpsUrl(quiz.whatsappGroupUrl || '', false)
     ? (quiz.whatsappGroupUrl || '').trim()
     : '';
-  const appearance = resolveQuizAppearance(quiz.theme, mode === 'dark');
+  const appearance = resolveQuizAppearance(quiz.theme, isDarkSurface);
   const {
     cardSurfaceClass,
     cardSurfaceStyle,

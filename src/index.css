@@ -8,38 +8,36 @@
 }
 
 :root {
-  --ql-bg-base: #f7fcff;
-  --ql-bg-wash: radial-gradient(115% 88% at 14% 12%, rgba(186, 230, 253, 0.52) 0%, transparent 56%),
-    radial-gradient(98% 84% at 86% 18%, rgba(167, 243, 208, 0.48) 0%, transparent 55%),
-    radial-gradient(108% 88% at 62% 88%, rgba(186, 230, 253, 0.42) 0%, transparent 58%);
-  --ql-header-bg: linear-gradient(115deg, rgba(255, 255, 255, 0.92) 0%, #e0f2fe 54%, #d1fae5 100%);
-  --ql-subbar-bg: linear-gradient(115deg, rgba(255, 255, 255, 0.92) 0%, #e0f2fe 58%, #d1fae5 100%);
-  --ql-band-hero-bg: linear-gradient(130deg, rgba(255, 255, 255, 0.9) 0%, #e0f2fe 54%, #d1fae5 100%);
-  --ql-band-features-bg: linear-gradient(140deg, #d1fae5 0%, rgba(255, 255, 255, 0.9) 52%, #e0f2fe 100%);
-  --ql-footer-bg: linear-gradient(115deg, #e0f2fe 0%, #d1fae5 58%, rgba(255, 255, 255, 0.92) 100%);
-  --ql-card-gradient: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, #f0f9ff 56%, #ecfdf5 100%);
-  --ql-card-border: rgba(148, 163, 184, 0.34);
-  --ql-btn-bg: #a7f3d0;
-  --ql-btn-hover-bg: #7de8be;
-  --ql-btn-border: rgba(15, 23, 42, 0.14);
+  --ql-bg-base: #ffffff;
+  --ql-bg-wash: none;
+  --ql-header-bg: #ffffff;
+  --ql-subbar-bg: #ffffff;
+  --ql-band-hero-bg: #ffffff;
+  --ql-band-features-bg: #ffffff;
+  --ql-footer-bg: #ffffff;
+  --ql-card-gradient: #ffffff;
+  --ql-card-border: rgba(226, 232, 240, 0.95);
+  --ql-btn-bg: #2563eb;
+  --ql-btn-hover-bg: #1d4ed8;
+  --ql-btn-border: rgba(29, 78, 216, 0.2);
+  --ql-btn-text: #ffffff;
 }
 
 html.dark,
 html[data-theme="dark"] {
-  --ql-bg-base: #0b132b;
-  --ql-bg-wash: radial-gradient(118% 90% at 14% 12%, rgba(30, 58, 138, 0.44) 0%, transparent 56%),
-    radial-gradient(96% 85% at 86% 18%, rgba(88, 28, 135, 0.4) 0%, transparent 55%),
-    radial-gradient(108% 92% at 62% 88%, rgba(30, 58, 138, 0.38) 0%, transparent 58%);
-  --ql-header-bg: linear-gradient(115deg, rgba(17, 25, 60, 0.84) 0%, rgba(38, 22, 66, 0.84) 100%);
-  --ql-subbar-bg: linear-gradient(115deg, rgba(17, 25, 60, 0.84) 0%, rgba(38, 22, 66, 0.84) 100%);
-  --ql-band-hero-bg: linear-gradient(130deg, rgba(17, 25, 60, 0.84) 0%, rgba(38, 22, 66, 0.84) 100%);
-  --ql-band-features-bg: linear-gradient(140deg, rgba(38, 22, 66, 0.84) 0%, rgba(17, 25, 60, 0.84) 100%);
-  --ql-footer-bg: linear-gradient(115deg, rgba(38, 22, 66, 0.84) 0%, rgba(17, 25, 60, 0.84) 100%);
-  --ql-card-gradient: linear-gradient(135deg, rgba(17, 25, 60, 0.84) 0%, rgba(38, 22, 66, 0.84) 100%);
-  --ql-card-border: rgba(148, 163, 184, 0.26);
-  --ql-btn-bg: #4338ca;
-  --ql-btn-hover-bg: #4f46e5;
-  --ql-btn-border: rgba(165, 180, 252, 0.28);
+  --ql-bg-base: #0b0b0f;
+  --ql-bg-wash: none;
+  --ql-header-bg: #111117;
+  --ql-subbar-bg: #111117;
+  --ql-band-hero-bg: #0b0b0f;
+  --ql-band-features-bg: #111117;
+  --ql-footer-bg: #111117;
+  --ql-card-gradient: #181820;
+  --ql-card-border: rgba(63, 63, 78, 0.72);
+  --ql-btn-bg: #2563eb;
+  --ql-btn-hover-bg: #1d4ed8;
+  --ql-btn-border: rgba(96, 165, 250, 0.3);
+  --ql-btn-text: #ffffff;
 }
 
 @layer base {
@@ -81,11 +79,11 @@ html[data-theme="dark"] {
 @layer components {
   /* Header — Light pastel gradient in Light mode; deep navy/plum/teal in Dark mode */
   .ql-header {
-    background-image: var(--ql-header-bg);
+    background: var(--ql-header-bg);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.14);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+    box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.12);
     color: #0f172a;
   }
 
@@ -103,8 +101,8 @@ html[data-theme="dark"] {
   }
 
   html.dark .ql-header {
-    border-bottom-color: rgba(148, 163, 184, 0.24);
-    box-shadow: 0 6px 22px -10px rgba(4, 10, 24, 0.7);
+    border-bottom-color: rgba(63, 63, 78, 0.65);
+    box-shadow: 0 6px 22px -10px rgba(0, 0, 0, 0.7);
     color: #f8fafc;
   }
 
@@ -123,45 +121,45 @@ html[data-theme="dark"] {
 
   /* Builder sticky subbar */
   .ql-subbar {
-    background-image: var(--ql-subbar-bg);
+    background: var(--ql-subbar-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.26);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.24);
   }
 
   html.dark .ql-subbar {
-    border-bottom-color: rgba(148, 163, 184, 0.2);
+    border-bottom-color: rgba(63, 63, 78, 0.55);
   }
 
   /* Landing bands */
   .ql-band-hero {
-    background-image: var(--ql-band-hero-bg);
+    background: var(--ql-band-hero-bg);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
   }
 
   html.dark .ql-band-hero {
-    border-bottom-color: rgba(148, 163, 184, 0.18);
+    border-bottom-color: rgba(63, 63, 78, 0.5);
   }
 
   .ql-band-features {
-    background-image: var(--ql-band-features-bg);
+    background: var(--ql-band-features-bg);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-top: 1px solid rgba(148, 163, 184, 0.24);
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
   }
 
   html.dark .ql-band-features {
-    border-top-color: rgba(148, 163, 184, 0.18);
+    border-top-color: rgba(63, 63, 78, 0.5);
   }
 
-  /* Footer — light pastel in Light mode; deep plum/navy/teal in Dark mode */
+  /* Footer */
   .ql-footer {
-    background-image: var(--ql-footer-bg);
+    background: var(--ql-footer-bg);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-top: 1px solid rgba(148, 163, 184, 0.28);
+    border-top: 1px solid rgba(148, 163, 184, 0.24);
     color: #334155;
   }
 
@@ -178,7 +176,7 @@ html[data-theme="dark"] {
   }
 
   html.dark .ql-footer {
-    border-top-color: rgba(148, 163, 184, 0.22);
+    border-top-color: rgba(63, 63, 78, 0.55);
     color: #cbd5e1;
   }
 
@@ -191,46 +189,44 @@ html[data-theme="dark"] {
     color: #cbd5e1;
   }
 
-  /* Frosted cards: 16px corners, 1px border, soft shadow */
+  /* Cards: 16px corners, 1px border, soft shadow */
   .ql-card {
-    background-image: var(--ql-card-gradient);
+    background: var(--ql-card-gradient);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--ql-card-border);
     border-radius: 16px;
-    box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.04);
     color: #0f172a;
   }
 
   html.dark .ql-card {
-    box-shadow: 0 16px 36px -14px rgba(5, 11, 28, 0.65), 0 1px 4px rgba(5, 11, 28, 0.4);
+    box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.65), 0 1px 4px rgba(0, 0, 0, 0.4);
     color: #f1f5f9;
   }
 
-  /* Primary buttons — solid accent from active page palette (pastel + dark text in Light; rich + white text in Dark) */
+  /* Primary buttons — adapts cleanly between solid (Light/Dark) and gradient (Custom/Gradient) with auto-contrast ink */
   .ql-btn-primary {
-    background-color: var(--ql-btn-bg);
-    background-image: none;
-    color: #0f172a;
+    background: var(--ql-btn-bg);
+    color: var(--ql-btn-text);
     border: 1px solid var(--ql-btn-border);
     border-radius: 0.75rem;
     box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.05);
-    transition: background-color 200ms ease, transform 200ms ease, box-shadow 200ms ease, opacity 200ms ease;
+    transition: filter 200ms ease, transform 200ms ease, box-shadow 200ms ease, opacity 200ms ease;
   }
 
   html.dark .ql-btn-primary {
-    color: #ffffff;
-    box-shadow: 0 6px 18px -4px rgba(5, 11, 28, 0.55);
+    box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.55);
   }
 
   .ql-btn-primary:hover:not(:disabled) {
-    background-color: var(--ql-btn-hover-bg);
+    background: var(--ql-btn-hover-bg);
     box-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.18);
   }
 
   html.dark .ql-btn-primary:hover:not(:disabled) {
-    background-color: var(--ql-btn-hover-bg);
-    box-shadow: 0 8px 22px -4px rgba(5, 11, 28, 0.7);
+    background: var(--ql-btn-hover-bg);
+    box-shadow: 0 8px 22px -4px rgba(0, 0, 0, 0.7);
   }
 
   .ql-btn-primary:active:not(:disabled) {
@@ -287,19 +283,17 @@ html[data-theme="dark"] {
   }
 
   .ql-theme-pill-active {
-    background-color: var(--ql-btn-bg);
-    background-image: none;
-    color: #0f172a;
+    background: var(--ql-btn-bg);
+    color: var(--ql-btn-text);
     border: 1px solid var(--ql-btn-border);
     box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
   }
 
   html.dark .ql-theme-pill-active {
-    background-color: var(--ql-btn-bg);
-    background-image: none;
-    color: #ffffff;
+    background: var(--ql-btn-bg);
+    color: var(--ql-btn-text);
     border-color: var(--ql-btn-border);
-    box-shadow: 0 2px 8px rgba(5, 11, 28, 0.5);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   }
 }
 

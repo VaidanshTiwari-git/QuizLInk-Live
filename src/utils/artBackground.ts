@@ -1,9 +1,12 @@
 import type { ThemeMode } from '../context/ThemeContext';
+import { buildCustomThemeTokens } from './customThemeColor';
 
 export interface PainterlyPalette {
   id: string;
   name: string;
   mode: ThemeMode;
+  isDark: boolean;
+  isAnimated: boolean;
   base: string;
   wash: string;
   blobs: [string, string, string];
@@ -14,6 +17,7 @@ export interface PainterlyPalette {
   buttonGradient: string;
   buttonHoverGradient: string;
   buttonBorder: string;
+  buttonText: string;
   footerGradient: string;
   bandHeroGradient: string;
   bandFeaturesGradient: string;
@@ -21,445 +25,323 @@ export interface PainterlyPalette {
   cardOpacity: number;
 }
 
-interface LightPaletteSeed {
+export const LIGHT_SOLID_PALETTE: PainterlyPalette = {
+  id: 'light-solid',
+  name: 'Clean White',
+  mode: 'light',
+  isDark: false,
+  isAnimated: false,
+  base: '#ffffff',
+  wash: 'none',
+  blobs: ['#ffffff', '#ffffff', '#ffffff'],
+  brush: 'none',
+  headerGradient: '#ffffff',
+  cardGradient: '#ffffff',
+  cardBorder: 'rgba(226, 232, 240, 0.95)',
+  buttonGradient: '#2563eb',
+  buttonHoverGradient: '#1d4ed8',
+  buttonBorder: 'rgba(29, 78, 216, 0.2)',
+  buttonText: '#ffffff',
+  footerGradient: '#ffffff',
+  bandHeroGradient: '#ffffff',
+  bandFeaturesGradient: '#ffffff',
+  subbarGradient: '#ffffff',
+  cardOpacity: 1,
+};
+
+export const DARK_SOLID_PALETTE: PainterlyPalette = {
+  id: 'dark-solid',
+  name: 'Obsidian Black',
+  mode: 'dark',
+  isDark: true,
+  isAnimated: false,
+  base: '#0b0b0f',
+  wash: 'none',
+  blobs: ['#0b0b0f', '#0b0b0f', '#0b0b0f'],
+  brush: 'none',
+  headerGradient: '#111117',
+  cardGradient: '#181820',
+  cardBorder: 'rgba(63, 63, 78, 0.72)',
+  buttonGradient: '#2563eb',
+  buttonHoverGradient: '#1d4ed8',
+  buttonBorder: 'rgba(96, 165, 250, 0.3)',
+  buttonText: '#ffffff',
+  footerGradient: '#111117',
+  bandHeroGradient: '#0b0b0f',
+  bandFeaturesGradient: '#111117',
+  subbarGradient: '#111117',
+  cardOpacity: 1,
+};
+
+interface PastelSeed {
   id: string;
   name: string;
   base: string;
-  primary: string;
-  secondary: string;
-  tintCardA: string;
-  tintCardB: string;
-  washRgbaA: string;
-  washRgbaB: string;
-  buttonSolid: string;
-  buttonHoverSolid: string;
-  buttonBorder: string;
+  c1: string;
+  c2: string;
+  c3: string;
+  rgba1: string;
+  rgba2: string;
+  rgba3: string;
+  btnStart: string;
+  btnEnd: string;
 }
 
-interface DarkPaletteSeed {
-  id: string;
-  name: string;
-  base: string;
-  blobA: string;
-  blobB: string;
-  blobC: string;
-  washRgbaA: string;
-  washRgbaB: string;
-  glassA: string;
-  glassB: string;
-  buttonSolid: string;
-  buttonHoverSolid: string;
-  buttonBorder: string;
-}
-
-// 10 cohesive pastel Light palettes — each strictly one color family, solid pastel button with dark text
-const LIGHT_SEEDS: LightPaletteSeed[] = [
+// 10 multi-colour pastel palettes for Gradient mode (with slow ~25s moving background & crisp dark text)
+const GRADIENT_PASTEL_SEEDS: PastelSeed[] = [
   {
-    id: 'light-01',
-    name: 'Sky to Mint',
-    base: '#F7FCFF',
-    primary: '#E0F2FE',
-    secondary: '#D1FAE5',
-    tintCardA: '#F0F9FF',
-    tintCardB: '#ECFDF5',
-    washRgbaA: '186, 230, 253',
-    washRgbaB: '167, 243, 208',
-    buttonSolid: '#A7F3D0',
-    buttonHoverSolid: '#7DE8BE',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-01',
+    name: 'Sky, Mint & Lavender',
+    base: '#f9fcff',
+    c1: '#e0f2fe',
+    c2: '#d1fae5',
+    c3: '#ede9fe',
+    rgba1: '186, 230, 253',
+    rgba2: '167, 243, 208',
+    rgba3: '221, 214, 254',
+    btnStart: '#bae6fd',
+    btnEnd: '#a7f3d0',
   },
   {
-    id: 'light-02',
-    name: 'Peach to Cream',
-    base: '#FFFDF8',
-    primary: '#FFEDD5',
-    secondary: '#FEF3C7',
-    tintCardA: '#FFF7ED',
-    tintCardB: '#FEFCE8',
-    washRgbaA: '254, 215, 170',
-    washRgbaB: '253, 230, 138',
-    buttonSolid: '#FED7AA',
-    buttonHoverSolid: '#FDBA74',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-02',
+    name: 'Peach, Rose & Buttercream',
+    base: '#fffcf9',
+    c1: '#ffedd5',
+    c2: '#fce7f3',
+    c3: '#fef9c3',
+    rgba1: '254, 215, 170',
+    rgba2: '251, 207, 232',
+    rgba3: '254, 240, 138',
+    btnStart: '#fed7aa',
+    btnEnd: '#fbcfe8',
   },
   {
-    id: 'light-03',
-    name: 'Lavender to Blush',
-    base: '#FDFBFF',
-    primary: '#EDE9FE',
-    secondary: '#FCE7F3',
-    tintCardA: '#F5F3FF',
-    tintCardB: '#FDF2F8',
-    washRgbaA: '221, 214, 254',
-    washRgbaB: '251, 207, 232',
-    buttonSolid: '#DDD6FE',
-    buttonHoverSolid: '#C4B5FD',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-03',
+    name: 'Aqua, Periwinkle & Blush',
+    base: '#f8fdff',
+    c1: '#ccfbf1',
+    c2: '#e0e7ff',
+    c3: '#ffe4e6',
+    rgba1: '153, 246, 228',
+    rgba2: '199, 210, 254',
+    rgba3: '254, 205, 211',
+    btnStart: '#99f6e4',
+    btnEnd: '#c7d2fe',
   },
   {
-    id: 'light-04',
-    name: 'Sage to Ivory',
-    base: '#FAFDF9',
-    primary: '#DCFCE7',
-    secondary: '#FEFCE8',
-    tintCardA: '#F0FDF4',
-    tintCardB: '#FEFCE8',
-    washRgbaA: '187, 247, 208',
-    washRgbaB: '236, 252, 203',
-    buttonSolid: '#BBF7D0',
-    buttonHoverSolid: '#86EFAC',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-04',
+    name: 'Sage, Sky & Cream',
+    base: '#fbfef9',
+    c1: '#dcfce7',
+    c2: '#e0f2fe',
+    c3: '#fef3c7',
+    rgba1: '187, 247, 208',
+    rgba2: '186, 230, 253',
+    rgba3: '253, 230, 138',
+    btnStart: '#bbf7d0',
+    btnEnd: '#bae6fd',
   },
   {
-    id: 'light-05',
-    name: 'Rose to Pearl',
-    base: '#FFFCFD',
-    primary: '#FFE4E6',
-    secondary: '#FCE7F3',
-    tintCardA: '#FFF1F2',
-    tintCardB: '#FDF2F8',
-    washRgbaA: '254, 205, 211',
-    washRgbaB: '251, 207, 232',
-    buttonSolid: '#FECDD3',
-    buttonHoverSolid: '#FDA4AF',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-05',
+    name: 'Orchid, Peach & Mint',
+    base: '#fefbff',
+    c1: '#fae8ff',
+    c2: '#ffedd5',
+    c3: '#d1fae5',
+    rgba1: '245, 208, 254',
+    rgba2: '254, 215, 170',
+    rgba3: '167, 243, 208',
+    btnStart: '#f5d0fe',
+    btnEnd: '#fed7aa',
   },
   {
-    id: 'light-06',
-    name: 'Buttercream to Honey',
-    base: '#FFFDF6',
-    primary: '#FEF9C3',
-    secondary: '#FFEDD5',
-    tintCardA: '#FEFCE8',
-    tintCardB: '#FFF7ED',
-    washRgbaA: '254, 240, 138',
-    washRgbaB: '254, 215, 170',
-    buttonSolid: '#FDE68A',
-    buttonHoverSolid: '#FCD34D',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-06',
+    name: 'Lavender, Aqua & Vanilla',
+    base: '#fcfbff',
+    c1: '#ede9fe',
+    c2: '#ccfbf1',
+    c3: '#fef9c3',
+    rgba1: '221, 214, 254',
+    rgba2: '153, 246, 228',
+    rgba3: '254, 240, 138',
+    btnStart: '#ddd6fe',
+    btnEnd: '#99f6e4',
   },
   {
-    id: 'light-07',
-    name: 'Aqua to Ice Blue',
-    base: '#F7FEFD',
-    primary: '#CCFBF1',
-    secondary: '#E0F2FE',
-    tintCardA: '#F0FDFA',
-    tintCardB: '#E0F2FE',
-    washRgbaA: '153, 246, 228',
-    washRgbaB: '186, 230, 253',
-    buttonSolid: '#99F6E4',
-    buttonHoverSolid: '#5EEAD4',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-07',
+    name: 'Blush, Periwinkle & Mint',
+    base: '#fffbfc',
+    c1: '#ffe4e6',
+    c2: '#e0e7ff',
+    c3: '#d1fae5',
+    rgba1: '254, 205, 211',
+    rgba2: '199, 210, 254',
+    rgba3: '167, 243, 208',
+    btnStart: '#fecdd3',
+    btnEnd: '#c7d2fe',
   },
   {
-    id: 'light-08',
-    name: 'Periwinkle to Cloud',
-    base: '#F9FBFF',
-    primary: '#E0E7FF',
-    secondary: '#DBEAFE',
-    tintCardA: '#EEF2FF',
-    tintCardB: '#EFF6FF',
-    washRgbaA: '199, 210, 254',
-    washRgbaB: '191, 219, 254',
-    buttonSolid: '#C7D2FE',
-    buttonHoverSolid: '#A5B4FC',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-08',
+    name: 'Buttercream, Sky & Rose',
+    base: '#fffef8',
+    c1: '#fef9c3',
+    c2: '#e0f2fe',
+    c3: '#fce7f3',
+    rgba1: '254, 240, 138',
+    rgba2: '186, 230, 253',
+    rgba3: '251, 207, 232',
+    btnStart: '#fde68a',
+    btnEnd: '#bae6fd',
   },
   {
-    id: 'light-09',
-    name: 'Orchid to Lilac Mist',
-    base: '#FEFBFF',
-    primary: '#FAE8FF',
-    secondary: '#F3E8FF',
-    tintCardA: '#FDF4FF',
-    tintCardB: '#F5F3FF',
-    washRgbaA: '245, 208, 254',
-    washRgbaB: '233, 213, 255',
-    buttonSolid: '#F5D0FE',
-    buttonHoverSolid: '#E9B3FB',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-09',
+    name: 'Seafoam, Orchid & Sky',
+    base: '#f8fefc',
+    c1: '#d1fae5',
+    c2: '#fae8ff',
+    c3: '#e0f2fe',
+    rgba1: '167, 243, 208',
+    rgba2: '245, 208, 254',
+    rgba3: '186, 230, 253',
+    btnStart: '#a7f3d0',
+    btnEnd: '#f5d0fe',
   },
   {
-    id: 'light-10',
-    name: 'Apricot to Vanilla',
-    base: '#FFFCF7',
-    primary: '#FFE8D6',
-    secondary: '#FFF3C4',
-    tintCardA: '#FFF3E6',
-    tintCardB: '#FFFBEB',
-    washRgbaA: '253, 213, 177',
-    washRgbaB: '254, 243, 199',
-    buttonSolid: '#FDD5B1',
-    buttonHoverSolid: '#FBBF8A',
-    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    id: 'gradient-10',
+    name: 'Rose, Sage & Periwinkle',
+    base: '#fffcfd',
+    c1: '#fce7f3',
+    c2: '#dcfce7',
+    c3: '#e0e7ff',
+    rgba1: '251, 207, 232',
+    rgba2: '187, 247, 208',
+    rgba3: '199, 210, 254',
+    btnStart: '#fbcfe8',
+    btnEnd: '#bbf7d0',
   },
 ];
 
-// 10 cohesive Dark palettes — deep rich pairs with dark glass cards and high-contrast light text
-const DARK_SEEDS: DarkPaletteSeed[] = [
-  {
-    id: 'dark-01',
-    name: 'Navy to Plum',
-    base: '#0B132B',
-    blobA: '#1E3A8A',
-    blobB: '#581C87',
-    blobC: '#312E81',
-    washRgbaA: '30, 58, 138',
-    washRgbaB: '88, 28, 135',
-    glassA: 'rgba(17, 25, 60, 0.84)',
-    glassB: 'rgba(38, 22, 66, 0.84)',
-    buttonSolid: '#4338CA',
-    buttonHoverSolid: '#4F46E5',
-    buttonBorder: 'rgba(165, 180, 252, 0.28)',
-  },
-  {
-    id: 'dark-02',
-    name: 'Deep Teal to Indigo',
-    base: '#071A24',
-    blobA: '#0F766E',
-    blobB: '#312E81',
-    blobC: '#155E75',
-    washRgbaA: '15, 118, 110',
-    washRgbaB: '49, 46, 129',
-    glassA: 'rgba(11, 40, 52, 0.84)',
-    glassB: 'rgba(24, 26, 66, 0.84)',
-    buttonSolid: '#0F766E',
-    buttonHoverSolid: '#115E59',
-    buttonBorder: 'rgba(153, 246, 228, 0.26)',
-  },
-  {
-    id: 'dark-03',
-    name: 'Charcoal to Burgundy',
-    base: '#191319',
-    blobA: '#3B2D3E',
-    blobB: '#7F1D3A',
-    blobC: '#4A1D36',
-    washRgbaA: '74, 29, 54',
-    washRgbaB: '127, 29, 58',
-    glassA: 'rgba(34, 24, 34, 0.86)',
-    glassB: 'rgba(58, 22, 38, 0.84)',
-    buttonSolid: '#881337',
-    buttonHoverSolid: '#9F1239',
-    buttonBorder: 'rgba(253, 164, 175, 0.28)',
-  },
-  {
-    id: 'dark-04',
-    name: 'Midnight Sapphire to Cobalt',
-    base: '#09152E',
-    blobA: '#1E3A8A',
-    blobB: '#1D4ED8',
-    blobC: '#172554',
-    washRgbaA: '30, 58, 138',
-    washRgbaB: '29, 78, 216',
-    glassA: 'rgba(15, 29, 64, 0.85)',
-    glassB: 'rgba(21, 43, 88, 0.84)',
-    buttonSolid: '#1D4ED8',
-    buttonHoverSolid: '#2563EB',
-    buttonBorder: 'rgba(147, 197, 253, 0.28)',
-  },
-  {
-    id: 'dark-05',
-    name: 'Abyssal Teal to Emerald',
-    base: '#071D1F',
-    blobA: '#115E59',
-    blobB: '#065F46',
-    blobC: '#134E4A',
-    washRgbaA: '17, 94, 89',
-    washRgbaB: '6, 95, 70',
-    glassA: 'rgba(11, 42, 46, 0.85)',
-    glassB: 'rgba(10, 52, 44, 0.84)',
-    buttonSolid: '#047857',
-    buttonHoverSolid: '#065F46',
-    buttonBorder: 'rgba(110, 231, 183, 0.26)',
-  },
-  {
-    id: 'dark-06',
-    name: 'Dusk Plum to Mulberry',
-    base: '#150F29',
-    blobA: '#4C1D95',
-    blobB: '#701A75',
-    blobC: '#581C87',
-    washRgbaA: '76, 29, 149',
-    washRgbaB: '112, 26, 117',
-    glassA: 'rgba(32, 20, 62, 0.85)',
-    glassB: 'rgba(54, 19, 64, 0.84)',
-    buttonSolid: '#6D28D9',
-    buttonHoverSolid: '#7C3AED',
-    buttonBorder: 'rgba(216, 180, 254, 0.28)',
-  },
-  {
-    id: 'dark-07',
-    name: 'Slate Indigo to Violet',
-    base: '#0F142C',
-    blobA: '#3730A3',
-    blobB: '#5B21B6',
-    blobC: '#312E81',
-    washRgbaA: '55, 48, 163',
-    washRgbaB: '91, 33, 182',
-    glassA: 'rgba(22, 26, 62, 0.85)',
-    glassB: 'rgba(40, 24, 72, 0.84)',
-    buttonSolid: '#4F46E5',
-    buttonHoverSolid: '#4338CA',
-    buttonBorder: 'rgba(196, 181, 253, 0.28)',
-  },
-  {
-    id: 'dark-08',
-    name: 'Deep Ocean to Cyan Dusk',
-    base: '#081B28',
-    blobA: '#155E75',
-    blobB: '#1E40AF',
-    blobC: '#164E63',
-    washRgbaA: '21, 94, 117',
-    washRgbaB: '30, 64, 175',
-    glassA: 'rgba(12, 39, 58, 0.85)',
-    glassB: 'rgba(19, 44, 78, 0.84)',
-    buttonSolid: '#0E7490',
-    buttonHoverSolid: '#155E75',
-    buttonBorder: 'rgba(165, 243, 252, 0.26)',
-  },
-  {
-    id: 'dark-09',
-    name: 'Obsidian Wine to Rose Plum',
-    base: '#1A101E',
-    blobA: '#6B2158',
-    blobB: '#4C1D95',
-    blobC: '#831843',
-    washRgbaA: '107, 33, 88',
-    washRgbaB: '76, 29, 149',
-    glassA: 'rgba(42, 19, 46, 0.85)',
-    glassB: 'rgba(36, 20, 60, 0.84)',
-    buttonSolid: '#7E22CE',
-    buttonHoverSolid: '#6B21A8',
-    buttonBorder: 'rgba(240, 171, 252, 0.28)',
-  },
-  {
-    id: 'dark-10',
-    name: 'Forest Slate to Deep Teal',
-    base: '#091B1E',
-    blobA: '#134E4A',
-    blobB: '#1E3A5F',
-    blobC: '#115E59',
-    washRgbaA: '19, 78, 74',
-    washRgbaB: '30, 58, 95',
-    glassA: 'rgba(14, 42, 44, 0.85)',
-    glassB: 'rgba(19, 38, 60, 0.84)',
-    buttonSolid: '#0F766E',
-    buttonHoverSolid: '#134E4A',
-    buttonBorder: 'rgba(153, 246, 228, 0.26)',
-  },
-];
-
-function buildLightPalette(seed: LightPaletteSeed, index: number): PainterlyPalette {
-  const angle = 115 + (index % 4) * 12;
+function buildGradientPalette(seed: PastelSeed, index: number): PainterlyPalette {
+  const angle = 112 + (index % 5) * 10;
   return {
     id: seed.id,
     name: seed.name,
-    mode: 'light',
+    mode: 'gradient',
+    isDark: false,
+    isAnimated: true,
     base: seed.base,
-    wash: `radial-gradient(115% 88% at 14% 12%, rgba(${seed.washRgbaA}, 0.52) 0%, transparent 56%), radial-gradient(98% 84% at 86% 18%, rgba(${seed.washRgbaB}, 0.48) 0%, transparent 55%), radial-gradient(108% 88% at 62% 88%, rgba(${seed.washRgbaA}, 0.42) 0%, transparent 58%)`,
-    blobs: [seed.primary, seed.secondary, seed.primary],
-    brush: `repeating-linear-gradient(${index % 2 === 0 ? -18 : 18}deg, rgba(${seed.washRgbaA}, 0.04) 0px, rgba(${seed.washRgbaA}, 0.04) 28px, transparent 28px, transparent 78px)`,
-    headerGradient: `linear-gradient(${angle}deg, rgba(255, 255, 255, 0.92) 0%, ${seed.primary} 54%, ${seed.secondary} 100%)`,
-    cardGradient: `linear-gradient(${angle + 20}deg, rgba(255, 255, 255, 0.95) 0%, ${seed.tintCardA} 56%, ${seed.tintCardB} 100%)`,
+    wash: `radial-gradient(115% 88% at 14% 12%, rgba(${seed.rgba1}, 0.56) 0%, transparent 56%), radial-gradient(98% 84% at 86% 18%, rgba(${seed.rgba2}, 0.5) 0%, transparent 55%), radial-gradient(108% 88% at 62% 88%, rgba(${seed.rgba3}, 0.48) 0%, transparent 58%)`,
+    blobs: [seed.c1, seed.c2, seed.c3],
+    brush: `repeating-linear-gradient(${index % 2 === 0 ? -18 : 18}deg, rgba(${seed.rgba1}, 0.04) 0px, rgba(${seed.rgba1}, 0.04) 28px, transparent 28px, transparent 78px)`,
+    headerGradient: `linear-gradient(${angle}deg, rgba(255, 255, 255, 0.9) 0%, ${seed.c1} 52%, ${seed.c2} 100%)`,
+    cardGradient: `linear-gradient(${angle + 22}deg, rgba(255, 255, 255, 0.93) 0%, ${seed.c2} 54%, ${seed.c3} 100%)`,
     cardBorder: 'rgba(148, 163, 184, 0.34)',
-    buttonGradient: seed.buttonSolid,
-    buttonHoverGradient: seed.buttonHoverSolid,
-    buttonBorder: seed.buttonBorder,
-    footerGradient: `linear-gradient(${angle}deg, ${seed.primary} 0%, ${seed.secondary} 58%, rgba(255, 255, 255, 0.92) 100%)`,
-    bandHeroGradient: `linear-gradient(${angle + 15}deg, rgba(255, 255, 255, 0.9) 0%, ${seed.primary} 54%, ${seed.secondary} 100%)`,
-    bandFeaturesGradient: `linear-gradient(${angle + 25}deg, ${seed.secondary} 0%, rgba(255, 255, 255, 0.9) 52%, ${seed.primary} 100%)`,
-    subbarGradient: `linear-gradient(${angle}deg, rgba(255, 255, 255, 0.92) 0%, ${seed.primary} 58%, ${seed.secondary} 100%)`,
+    buttonGradient: `linear-gradient(${angle}deg, ${seed.btnStart} 0%, ${seed.btnEnd} 100%)`,
+    buttonHoverGradient: `linear-gradient(${angle}deg, ${seed.btnEnd} 0%, ${seed.btnStart} 100%)`,
+    buttonBorder: 'rgba(15, 23, 42, 0.14)',
+    buttonText: '#0f172a',
+    footerGradient: `linear-gradient(${angle}deg, ${seed.c3} 0%, ${seed.c1} 58%, rgba(255, 255, 255, 0.92) 100%)`,
+    bandHeroGradient: `linear-gradient(${angle + 15}deg, rgba(255, 255, 255, 0.88) 0%, ${seed.c1} 52%, ${seed.c3} 100%)`,
+    bandFeaturesGradient: `linear-gradient(${angle + 25}deg, ${seed.c2} 0%, rgba(255, 255, 255, 0.9) 52%, ${seed.c1} 100%)`,
+    subbarGradient: `linear-gradient(${angle}deg, rgba(255, 255, 255, 0.9) 0%, ${seed.c1} 56%, ${seed.c2} 100%)`,
     cardOpacity: 0.92,
   };
 }
 
-function buildDarkPalette(seed: DarkPaletteSeed, index: number): PainterlyPalette {
-  const angle = 115 + (index % 4) * 12;
+export const GRADIENT_PALETTES: PainterlyPalette[] = GRADIENT_PASTEL_SEEDS.map((seed, index) =>
+  buildGradientPalette(seed, index)
+);
+
+export const PAINTERLY_PALETTES: PainterlyPalette[] = [
+  LIGHT_SOLID_PALETTE,
+  DARK_SOLID_PALETTE,
+  ...GRADIENT_PALETTES,
+];
+
+export function buildCustomPalette(customColor: string): PainterlyPalette {
+  const tokens = buildCustomThemeTokens(customColor);
   return {
-    id: seed.id,
-    name: seed.name,
-    mode: 'dark',
-    base: seed.base,
-    wash: `radial-gradient(118% 90% at 14% 12%, rgba(${seed.washRgbaA}, 0.44) 0%, transparent 56%), radial-gradient(96% 85% at 86% 18%, rgba(${seed.washRgbaB}, 0.4) 0%, transparent 55%), radial-gradient(108% 92% at 62% 88%, rgba(${seed.washRgbaA}, 0.38) 0%, transparent 58%)`,
-    blobs: [seed.blobA, seed.blobB, seed.blobC],
-    brush: `repeating-linear-gradient(${index % 2 === 0 ? -18 : 18}deg, rgba(${seed.washRgbaB}, 0.05) 0px, rgba(${seed.washRgbaB}, 0.05) 28px, transparent 28px, transparent 78px)`,
-    headerGradient: `linear-gradient(${angle}deg, ${seed.glassA} 0%, ${seed.glassB} 100%)`,
-    cardGradient: `linear-gradient(${angle + 20}deg, ${seed.glassA} 0%, ${seed.glassB} 100%)`,
-    cardBorder: 'rgba(148, 163, 184, 0.26)',
-    buttonGradient: seed.buttonSolid,
-    buttonHoverGradient: seed.buttonHoverSolid,
-    buttonBorder: seed.buttonBorder,
-    footerGradient: `linear-gradient(${angle}deg, ${seed.glassB} 0%, ${seed.glassA} 100%)`,
-    bandHeroGradient: `linear-gradient(${angle + 15}deg, ${seed.glassA} 0%, ${seed.glassB} 100%)`,
-    bandFeaturesGradient: `linear-gradient(${angle + 25}deg, ${seed.glassB} 0%, ${seed.glassA} 100%)`,
-    subbarGradient: `linear-gradient(${angle}deg, ${seed.glassA} 0%, ${seed.glassB} 100%)`,
-    cardOpacity: 0.85,
+    id: `custom-${tokens.chosenHex.slice(1)}`,
+    name: `Custom ${tokens.chosenHex.toUpperCase()}`,
+    mode: 'custom',
+    isDark: tokens.isDark,
+    isAnimated: false,
+    base: tokens.base,
+    wash: tokens.wash,
+    blobs: tokens.blobs,
+    brush: 'none',
+    headerGradient: tokens.headerGradient,
+    cardGradient: tokens.cardGradient,
+    cardBorder: tokens.cardBorder,
+    buttonGradient: tokens.buttonBg,
+    buttonHoverGradient: tokens.buttonHoverBg,
+    buttonBorder: tokens.buttonBorder,
+    buttonText: tokens.buttonText,
+    footerGradient: tokens.footerGradient,
+    bandHeroGradient: tokens.bandHeroGradient,
+    bandFeaturesGradient: tokens.bandFeaturesGradient,
+    subbarGradient: tokens.subbarGradient,
+    cardOpacity: tokens.isDark ? 0.9 : 0.94,
   };
 }
 
-// 10 Light pastel palettes + 10 Dark rich palettes
-export const LIGHT_PALETTES: PainterlyPalette[] = LIGHT_SEEDS.map((seed, index) =>
-  buildLightPalette(seed, index)
-);
+const LAST_GRADIENT_PALETTE_KEY = 'quizlink_last_palette_id_gradient';
 
-export const DARK_PALETTES: PainterlyPalette[] = DARK_SEEDS.map((seed, index) =>
-  buildDarkPalette(seed, index)
-);
-
-export const PAINTERLY_PALETTES: PainterlyPalette[] = [...LIGHT_PALETTES, ...DARK_PALETTES];
-
-const LAST_PALETTE_KEY_PREFIX = 'quizlink_last_palette_id_';
-
-const activeStepKeyByMode: Partial<Record<ThemeMode, string>> = {};
-const activePaletteByMode: Partial<Record<ThemeMode, PainterlyPalette>> = {};
+let activeGradientStepKey: string | null = null;
+let activeGradientPalette: PainterlyPalette | null = null;
 
 export function resetGradientSequence(): void {
-  delete activeStepKeyByMode.light;
-  delete activeStepKeyByMode.dark;
-  delete activePaletteByMode.light;
-  delete activePaletteByMode.dark;
-}
-
-function getPalettesForMode(mode: ThemeMode): PainterlyPalette[] {
-  return mode === 'dark' ? DARK_PALETTES : LIGHT_PALETTES;
+  activeGradientStepKey = null;
+  activeGradientPalette = null;
 }
 
 /**
- * Picks one cohesive palette at random from the active mode's 10-palette list.
- * - Uses that same palette across header, background, cards, and buttons on the page.
- * - Stays locked while `stepKey` stays the same on a screen so it never flickers.
- * - Never repeats the immediately previous palette on consecutive loads or navigations.
+ * Resolves the active palette for the requested theme mode and custom color.
+ * - `light`: plain white background & white cards, dark text, one solid accent button.
+ * - `dark`: plain black (#0b0b0f) background, dark grey cards, light text, one solid accent button.
+ * - `custom`: single-hue light-tint-to-deep-shade gradient derived from `customColor` with automatic dark/light text.
+ * - `gradient`: picks 1 random palette from 10 multi-colour pastel palettes per page load/navigation, never repeating consecutively, steady on the current page.
  */
-export function selectGradientForStep(stepKey: string, mode: ThemeMode = 'light'): PainterlyPalette {
-  const cleanKey = stepKey || 'default';
-  const pool = getPalettesForMode(mode);
+export function selectGradientForStep(
+  stepKey: string,
+  mode: ThemeMode = 'light',
+  customColor = '#3b82f6'
+): PainterlyPalette {
+  if (mode === 'light') {
+    return LIGHT_SOLID_PALETTE;
+  }
+  if (mode === 'dark') {
+    return DARK_SOLID_PALETTE;
+  }
+  if (mode === 'custom') {
+    return buildCustomPalette(customColor);
+  }
 
-  const currentForMode = activePaletteByMode[mode];
-  if (cleanKey === activeStepKeyByMode[mode] && currentForMode) {
-    return currentForMode;
+  const cleanKey = stepKey || 'default';
+  if (cleanKey === activeGradientStepKey && activeGradientPalette) {
+    return activeGradientPalette;
   }
 
   let lastStoredId: string | null = null;
   try {
-    lastStoredId = localStorage.getItem(`${LAST_PALETTE_KEY_PREFIX}${mode}`);
+    lastStoredId = localStorage.getItem(LAST_GRADIENT_PALETTE_KEY);
   } catch {
     // Ignore storage read errors
   }
 
   const excludedIds = new Set<string>();
   if (lastStoredId) excludedIds.add(lastStoredId);
-  if (currentForMode?.id) excludedIds.add(currentForMode.id);
+  if (activeGradientPalette?.id) excludedIds.add(activeGradientPalette.id);
 
-  const candidates = pool.filter((p) => !excludedIds.has(p.id));
-  const selectionPool = candidates.length > 0 ? candidates : pool;
-  const picked = selectionPool[Math.floor(Math.random() * selectionPool.length)] || pool[0];
+  const candidates = GRADIENT_PALETTES.filter((p) => !excludedIds.has(p.id));
+  const selectionPool = candidates.length > 0 ? candidates : GRADIENT_PALETTES;
+  const picked = selectionPool[Math.floor(Math.random() * selectionPool.length)] || GRADIENT_PALETTES[0];
 
-  activeStepKeyByMode[mode] = cleanKey;
-  activePaletteByMode[mode] = picked;
+  activeGradientStepKey = cleanKey;
+  activeGradientPalette = picked;
 
   try {
-    localStorage.setItem(`${LAST_PALETTE_KEY_PREFIX}${mode}`, picked.id);
+    localStorage.setItem(LAST_GRADIENT_PALETTE_KEY, picked.id);
   } catch {
     // Ignore storage write errors
   }

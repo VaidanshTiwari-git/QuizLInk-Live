@@ -23,6 +23,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
+import { CircularColorField } from '../components/ColorWheelPicker';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { ArtworkUrlField, ImageFieldControl } from '../components/ImageFieldControl';
 import { Navbar } from '../components/Navbar';
@@ -199,7 +200,7 @@ export const QuizBuilderPage: React.FC = () => {
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState('');
   const [organisers, setOrganisers] = useState<EditableOrganiser[]>([]);
   const [passPercent, setPassPercent] = useState(50);
-  const { mode } = useTheme();
+  const { mode, customColor, isDarkSurface } = useTheme();
   const [tabSwitchTracking, setTabSwitchTracking] = useState(false);
   const [theme, setTheme] = useState<QuizTheme>(DEFAULT_THEME);
   const [feedbackConfig, setFeedbackConfig] = useState<FeedbackConfig>(DEFAULT_FEEDBACK_CONFIG);
@@ -233,8 +234,8 @@ export const QuizBuilderPage: React.FC = () => {
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
   const previewPaletteVariant = useMemo(
-    () => selectGradientForStep(`builder-${quizId || 'default'}`, mode),
-    [quizId, mode]
+    () => selectGradientForStep(`builder-${quizId || 'default'}`, mode, customColor),
+    [quizId, mode, customColor]
   );
   const emptyTitleFallbackSlug = useMemo(() => slugifyTitle(''), []);
 
@@ -1209,7 +1210,7 @@ export const QuizBuilderPage: React.FC = () => {
     );
   }
 
-  const previewAppearance = resolveQuizAppearance(theme, mode === 'dark');
+  const previewAppearance = resolveQuizAppearance(theme, isDarkSurface);
   const normalizedBgImg = normalizeImageUrl(theme.backgroundImageUrl || '');
   const validArtworkUrls = (theme.backgroundArtworkUrls || [])
     .map((u) => normalizeImageUrl(u))
@@ -3154,231 +3155,92 @@ export const QuizBuilderPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {theme.cardStyle === 'custom' && (
                     <>
-                      <div>
-                        <label
-                          htmlFor="theme-card-bg"
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                        >
-                          Card background color
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id="theme-card-bg"
-                            type="color"
-                            value={theme.cardColor || '#FFFFFF'}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setTheme((prev) => ({
-                                ...prev,
-                                cardColor: nextVal,
-                                cardTextColor:
-                                  prev.cardTextColor ||
-                                  (isDarkBackground(nextVal) ? '#F8FAFC' : '#0F172A'),
-                              }));
-                              markDirty();
-                            }}
-                            className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                          />
-                          <input
-                            type="text"
-                            aria-label="Card background hex"
-                            value={theme.cardColor || '#FFFFFF'}
-                            onChange={(e) => {
-                              setTheme((prev) => ({ ...prev, cardColor: e.target.value }));
-                              markDirty();
-                            }}
-                            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                          />
-                        </div>
-                      </div>
+                      <CircularColorField
+                        id="theme-card-bg"
+                        label="Card background color"
+                        hexAriaLabel="Card background hex"
+                        value={theme.cardColor || '#FFFFFF'}
+                        onChange={(nextVal) => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            cardColor: nextVal,
+                            cardTextColor:
+                              prev.cardTextColor ||
+                              (isDarkBackground(nextVal) ? '#F8FAFC' : '#0F172A'),
+                          }));
+                          markDirty();
+                        }}
+                      />
 
-                      <div>
-                        <label
-                          htmlFor="theme-card-text"
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                        >
-                          Card text color
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id="theme-card-text"
-                            type="color"
-                            value={theme.cardTextColor || theme.textColor || '#0F172A'}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setTheme((prev) => ({
-                                ...prev,
-                                cardTextColor: nextVal,
-                                textColor: nextVal,
-                              }));
-                              markDirty();
-                            }}
-                            className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                          />
-                          <input
-                            type="text"
-                            aria-label="Card text hex"
-                            value={theme.cardTextColor || theme.textColor || '#0F172A'}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setTheme((prev) => ({
-                                ...prev,
-                                cardTextColor: nextVal,
-                                textColor: nextVal,
-                              }));
-                              markDirty();
-                            }}
-                            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                          />
-                        </div>
-                      </div>
+                      <CircularColorField
+                        id="theme-card-text"
+                        label="Card text color"
+                        hexAriaLabel="Card text hex"
+                        value={theme.cardTextColor || theme.textColor || '#0F172A'}
+                        onChange={(nextVal) => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            cardTextColor: nextVal,
+                            textColor: nextVal,
+                          }));
+                          markDirty();
+                        }}
+                      />
                     </>
                   )}
 
-                  <div>
-                    <label
-                      htmlFor="theme-button-color"
-                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                    >
-                      Button color
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="theme-button-color"
-                        type="color"
-                        value={theme.buttonColor || theme.primary || '#1E293B'}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setTheme((prev) => ({
-                            ...prev,
-                            buttonColor: nextVal,
-                            primary: nextVal,
-                          }));
-                          markDirty();
-                        }}
-                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Button color hex"
-                        value={theme.buttonColor || theme.primary || '#1E293B'}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setTheme((prev) => ({
-                            ...prev,
-                            buttonColor: nextVal,
-                            primary: nextVal,
-                          }));
-                          markDirty();
-                        }}
-                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                  </div>
+                  <CircularColorField
+                    id="theme-button-color"
+                    label="Button color"
+                    hexAriaLabel="Button color hex"
+                    value={theme.buttonColor || theme.primary || '#1E293B'}
+                    onChange={(nextVal) => {
+                      setTheme((prev) => ({
+                        ...prev,
+                        buttonColor: nextVal,
+                        primary: nextVal,
+                      }));
+                      markDirty();
+                    }}
+                  />
 
-                  <div>
-                    <label
-                      htmlFor="theme-btn-text-color"
-                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                    >
-                      Button text color
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="theme-btn-text-color"
-                        type="color"
-                        value={theme.buttonTextColor || '#FFFFFF'}
-                        onChange={(e) => {
-                          setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
-                          markDirty();
-                        }}
-                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Button text hex"
-                        value={theme.buttonTextColor || '#FFFFFF'}
-                        onChange={(e) => {
-                          setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
-                          markDirty();
-                        }}
-                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                  </div>
+                  <CircularColorField
+                    id="theme-btn-text-color"
+                    label="Button text color"
+                    hexAriaLabel="Button text hex"
+                    value={theme.buttonTextColor || '#FFFFFF'}
+                    onChange={(nextVal) => {
+                      setTheme((prev) => ({ ...prev, buttonTextColor: nextVal }));
+                      markDirty();
+                    }}
+                  />
 
-                  <div>
-                    <label
-                      htmlFor="theme-accent-color"
-                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                    >
-                      Accent color
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="theme-accent-color"
-                        type="color"
-                        value={theme.accentColor || theme.primary || '#2563EB'}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setTheme((prev) => ({
-                            ...prev,
-                            accentColor: nextVal,
-                            primary: prev.cardStyle === 'custom' ? prev.primary : nextVal,
-                          }));
-                          markDirty();
-                        }}
-                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Accent color hex"
-                        value={theme.accentColor || theme.primary || '#2563EB'}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setTheme((prev) => ({
-                            ...prev,
-                            accentColor: nextVal,
-                            primary: prev.cardStyle === 'custom' ? prev.primary : nextVal,
-                          }));
-                          markDirty();
-                        }}
-                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                  </div>
+                  <CircularColorField
+                    id="theme-accent-color"
+                    label="Accent color"
+                    hexAriaLabel="Accent color hex"
+                    value={theme.accentColor || theme.primary || '#2563EB'}
+                    onChange={(nextVal) => {
+                      setTheme((prev) => ({
+                        ...prev,
+                        accentColor: nextVal,
+                        primary: prev.cardStyle === 'custom' ? prev.primary : nextVal,
+                      }));
+                      markDirty();
+                    }}
+                  />
 
                   {theme.cardStyle === 'custom' && (
-                    <div>
-                      <label
-                        htmlFor="theme-bg"
-                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                      >
-                        Page background color
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          id="theme-bg"
-                          type="color"
-                          value={theme.background || '#F8FAFC'}
-                          onChange={(e) => {
-                            setTheme((prev) => ({ ...prev, background: e.target.value }));
-                            markDirty();
-                          }}
-                          className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
-                        />
-                        <input
-                          type="text"
-                          aria-label="Page background hex"
-                          value={theme.background || '#F8FAFC'}
-                          onChange={(e) => {
-                            setTheme((prev) => ({ ...prev, background: e.target.value }));
-                            markDirty();
-                          }}
-                          className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                        />
-                      </div>
-                    </div>
+                    <CircularColorField
+                      id="theme-bg"
+                      label="Page background color"
+                      hexAriaLabel="Page background hex"
+                      value={theme.background || '#F8FAFC'}
+                      onChange={(nextVal) => {
+                        setTheme((prev) => ({ ...prev, background: nextVal }));
+                        markDirty();
+                      }}
+                    />
                   )}
                 </div>
               </div>

@@ -16,39 +16,58 @@ const GradientLayer: React.FC<{
   opacityClass: string;
   animateMotion: boolean;
 }> = ({ palette, opacityClass, animateMotion }) => {
+  // Light and Dark modes: plain solid background, no gradient, no moving background
+  if (palette.mode === 'light' || palette.mode === 'dark') {
+    return (
+      <div
+        className={`absolute inset-0 transition-opacity duration-300 ease-out motion-reduce:transition-none ${opacityClass}`}
+        style={{ backgroundColor: palette.base }}
+      />
+    );
+  }
+
+  // Custom mode: smooth same-hue light-tint-to-deep-shade gradient, no moving blobs
+  if (palette.mode === 'custom') {
+    return (
+      <div
+        className={`absolute inset-0 ${opacityClass}`}
+        style={{
+          backgroundColor: palette.base,
+          backgroundImage: palette.wash,
+        }}
+      />
+    );
+  }
+
+  // Gradient mode: multi-colour pastel gradient with slow ~25s moving background (transform + opacity only)
   const washMotionClass = animateMotion ? 'ql-ambient-wash' : '';
   const blobAClass = animateMotion ? 'ql-ambient-blob-a' : '';
   const blobBClass = animateMotion ? 'ql-ambient-blob-b' : '';
   const blobCClass = animateMotion ? 'ql-ambient-blob-c' : '';
-
-  const blobOpacityClass = palette.mode === 'dark' ? 'opacity-50' : 'opacity-45';
 
   return (
     <div
       className={`absolute inset-0 transition-opacity duration-[600ms] ease-out motion-reduce:transition-none ${opacityClass}`}
       style={{ backgroundColor: palette.base }}
     >
-      {/* Slowly drifting gradient wash layer (transform + opacity only) */}
       <div
         className={`absolute -inset-[10%] ${washMotionClass}`}
         style={{ backgroundImage: palette.wash }}
       />
 
-      {/* 3 soft blurred color blobs drifting slowly using transform + opacity */}
       <div
-        className={`absolute -top-28 -left-24 w-[24rem] h-[24rem] sm:w-[38rem] sm:h-[38rem] rounded-[46%_54%_62%_38%/48%_44%_56%_52%] blur-3xl ${blobOpacityClass} ${blobAClass}`}
+        className={`absolute -top-28 -left-24 w-[24rem] h-[24rem] sm:w-[38rem] sm:h-[38rem] rounded-[46%_54%_62%_38%/48%_44%_56%_52%] blur-3xl opacity-45 ${blobAClass}`}
         style={{ backgroundColor: palette.blobs[0] }}
       />
       <div
-        className={`absolute top-[20%] -right-24 w-[22rem] h-[22rem] sm:w-[36rem] sm:h-[36rem] rounded-[58%_42%_48%_52%/42%_58%_42%_58%] blur-3xl ${blobOpacityClass} ${blobBClass}`}
+        className={`absolute top-[20%] -right-24 w-[22rem] h-[22rem] sm:w-[36rem] sm:h-[36rem] rounded-[58%_42%_48%_52%/42%_58%_42%_58%] blur-3xl opacity-45 ${blobBClass}`}
         style={{ backgroundColor: palette.blobs[1] }}
       />
       <div
-        className={`absolute -bottom-28 left-[14%] w-[24rem] h-[22rem] sm:w-[38rem] sm:h-[34rem] rounded-[42%_58%_44%_56%/56%_40%_60%_44%] blur-3xl ${blobOpacityClass} ${blobCClass}`}
+        className={`absolute -bottom-28 left-[14%] w-[24rem] h-[22rem] sm:w-[38rem] sm:h-[34rem] rounded-[42%_58%_44%_56%/56%_40%_60%_44%] blur-3xl opacity-45 ${blobCClass}`}
         style={{ backgroundColor: palette.blobs[2] }}
       />
 
-      {/* Subtle brushstroke texture */}
       <div className="absolute inset-0 opacity-75" style={{ backgroundImage: palette.brush }} />
     </div>
   );
@@ -61,13 +80,13 @@ export const PainterlyBackground: React.FC<PainterlyBackgroundProps> = ({
   useDarkOverlay = false,
   customBackgroundColor,
 }) => {
-  const { mode, effectiveReduceMotion } = useTheme();
+  const { mode, customColor, effectiveReduceMotion } = useTheme();
   const location = useLocation();
   const resolvedStepKey = transitionKey || location.pathname || 'root';
 
   const targetPalette = useMemo(
-    () => selectGradientForStep(resolvedStepKey, mode),
-    [resolvedStepKey, mode]
+    () => selectGradientForStep(resolvedStepKey, mode, customColor),
+    [resolvedStepKey, mode, customColor]
   );
 
   const [previousPalette, setPreviousPalette] = useState<PainterlyPalette | null>(null);
@@ -94,7 +113,8 @@ export const PainterlyBackground: React.FC<PainterlyBackgroundProps> = ({
     const prev = currentPaletteRef.current;
     currentPaletteRef.current = targetPalette;
 
-    if (effectiveReduceMotion) {
+    // Live colour-wheel dragging or reduced motion updates immediately with zero crossfade lag
+    if (effectiveReduceMotion || (targetPalette.mode === 'custom' && prev.mode === 'custom')) {
       setPreviousPalette(null);
       setIncomingPalette(targetPalette);
       setIncomingVisible(true);
@@ -141,6 +161,7 @@ export const PainterlyBackground: React.FC<PainterlyBackgroundProps> = ({
     root.style.setProperty('--ql-btn-bg', incomingPalette.buttonGradient);
     root.style.setProperty('--ql-btn-hover-bg', incomingPalette.buttonHoverGradient);
     root.style.setProperty('--ql-btn-border', incomingPalette.buttonBorder);
+    root.style.setProperty('--ql-btn-text', incomingPalette.buttonText);
     root.style.setProperty('--ql-footer-bg', incomingPalette.footerGradient);
     root.style.setProperty('--ql-band-hero-bg', incomingPalette.bandHeroGradient);
     root.style.setProperty('--ql-band-features-bg', incomingPalette.bandFeaturesGradient);
@@ -155,6 +176,7 @@ export const PainterlyBackground: React.FC<PainterlyBackgroundProps> = ({
       root.style.removeProperty('--ql-btn-bg');
       root.style.removeProperty('--ql-btn-hover-bg');
       root.style.removeProperty('--ql-btn-border');
+      root.style.removeProperty('--ql-btn-text');
       root.style.removeProperty('--ql-footer-bg');
       root.style.removeProperty('--ql-band-hero-bg');
       root.style.removeProperty('--ql-band-features-bg');

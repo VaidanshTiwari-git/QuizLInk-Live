@@ -72,7 +72,7 @@ const PAGE_SIZE = 25;
 export const ResponsesPage: React.FC = () => {
   const { quizId } = useParams<{ quizId: string }>();
   const { user, loading: authLoading } = useAuth();
-  const { mode } = useTheme();
+  const { isDarkSurface } = useTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -611,7 +611,7 @@ export const ResponsesPage: React.FC = () => {
     return sortDir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />;
   };
 
-  const isDark = mode === 'dark';
+  const isDark = isDarkSurface;
   const gridStroke = isDark ? '#1e293b' : '#e2e8f0';
   const tickColor = isDark ? '#94a3b8' : '#475569';
   const scoreBarFill = isDark ? '#e2e8f0' : '#0f172a';
