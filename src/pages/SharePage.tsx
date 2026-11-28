@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
+import { PainterlyBackground } from '../components/PainterlyBackground';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useAuth } from '../firebase/authContext';
 import {
@@ -273,7 +274,8 @@ export const SharePage: React.FC = () => {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
         <FullPageSpinner label="Loading share settings..." />
       </div>
@@ -282,9 +284,10 @@ export const SharePage: React.FC = () => {
 
   if (!quiz) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
-        <div className="max-w-lg mx-auto p-6 mt-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center space-y-4">
+        <div className="max-w-lg mx-auto p-6 mt-12 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl text-center space-y-4">
           <p className="text-sm text-red-700 dark:text-red-400">{error || 'Quiz not found'}</p>
           <div className="flex justify-center">
             <OwnerBackButton />
@@ -295,28 +298,29 @@ export const SharePage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
+      <PainterlyBackground />
       <Navbar />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <main className="w-full max-w-full lg:max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <OwnerBackButton />
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white truncate">
+            <h1 className="font-display heading-fluid font-bold text-slate-900 dark:text-white wrap-anywhere">
               {quiz.title}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <Link
               to={`/quiz/${quiz.id}/edit`}
-              className="px-3.5 py-2 min-h-[40px] inline-flex items-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Edit Quiz
             </Link>
             <Link
               to={`/quiz/${quiz.id}/responses`}
-              className="px-3.5 py-2 min-h-[40px] inline-flex items-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="w-full sm:w-auto px-3.5 py-2 min-h-[40px] inline-flex items-center justify-center text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               View Responses
             </Link>
@@ -326,46 +330,46 @@ export const SharePage: React.FC = () => {
         {error && (
           <div
             role="alert"
-            className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3 flex items-start gap-2"
+            className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3 flex items-start gap-2 wrap-anywhere"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span className="min-w-0 wrap-anywhere">{error}</span>
           </div>
         )}
 
         {slugSavedNotice && (
           <div
             role="status"
-            className="text-sm text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 flex items-start gap-2"
+            className="text-sm text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 flex items-start gap-2 wrap-anywhere"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{slugSavedNotice}</span>
+            <span className="min-w-0 wrap-anywhere">{slugSavedNotice}</span>
           </div>
         )}
 
         {/* Status Card */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 shadow-sm rounded-xl p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Current Quiz Status
               </p>
               <div className="flex items-center gap-2">
                 {quiz.status === 'published' && (
                   <span className="inline-flex items-center gap-1.5 text-base font-semibold text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="w-5 h-5" />
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
                     Published — Accepting responses
                   </span>
                 )}
                 {quiz.status === 'paused' && (
                   <span className="inline-flex items-center gap-1.5 text-base font-semibold text-amber-700 dark:text-amber-400">
-                    <PauseCircle className="w-5 h-5" />
+                    <PauseCircle className="w-5 h-5 shrink-0" />
                     Paused — Temporarily unavailable to students
                   </span>
                 )}
                 {quiz.status === 'closed' && (
                   <span className="inline-flex items-center gap-1.5 text-base font-semibold text-red-700 dark:text-red-400">
-                    <XCircle className="w-5 h-5" />
+                    <XCircle className="w-5 h-5 shrink-0" />
                     Closed — Submissions ended
                   </span>
                 )}
@@ -377,13 +381,13 @@ export const SharePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
               {quiz.status === 'draft' && (
                 <button
                   type="button"
                   onClick={handlePublish}
                   disabled={busy}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60"
                 >
                   {busy ? <InlineSpinner /> : <Rocket className="w-4 h-4" />}
                   Publish Quiz
@@ -395,7 +399,7 @@ export const SharePage: React.FC = () => {
                     type="button"
                     onClick={() => handleSetStatus('paused')}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950/70"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950/70"
                   >
                     <PauseCircle className="w-4 h-4" />
                     Pause
@@ -404,7 +408,7 @@ export const SharePage: React.FC = () => {
                     type="button"
                     onClick={() => handleSetStatus('closed')}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg hover:bg-red-100 dark:hover:bg-red-950/70"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg hover:bg-red-100 dark:hover:bg-red-950/70"
                   >
                     <XCircle className="w-4 h-4" />
                     Close
@@ -416,7 +420,7 @@ export const SharePage: React.FC = () => {
                   type="button"
                   onClick={() => handleSetStatus('published')}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
                 >
                   <PlayCircle className="w-4 h-4" />
                   Resume / Reopen
@@ -427,9 +431,9 @@ export const SharePage: React.FC = () => {
 
           {/* Custom Quiz Link Editor (Available before publishing AND via "Change link" after publishing) */}
           <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Link2 className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                <Link2 className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0" />
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   {quiz.status === 'draft' ? 'Customize Quiz Link Before Publishing' : 'Custom Quiz Link'}
                 </h2>
@@ -442,7 +446,7 @@ export const SharePage: React.FC = () => {
                     setSlugSavedNotice(null);
                     setEditingSlug(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   Change link
@@ -456,7 +460,7 @@ export const SharePage: React.FC = () => {
                 className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                  <div className="flex-1 flex items-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-slate-900 dark:focus-within:ring-slate-200">
+                  <div className="flex-1 flex items-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-slate-900 dark:focus-within:ring-slate-200 min-w-0">
                     <span className="px-3 py-2.5 text-xs font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 whitespace-nowrap select-none">
                       /q/
                     </span>
@@ -470,15 +474,15 @@ export const SharePage: React.FC = () => {
                       maxLength={60}
                       placeholder="microsoft-quiz-2026"
                       aria-label="Custom quiz link slug"
-                      className="flex-1 px-3 py-2.5 min-h-[42px] text-sm font-mono bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                      className="flex-1 min-w-0 px-3 py-2.5 min-h-[42px] text-sm font-mono bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
                     />
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={handleSuggestFromTitle}
-                      className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       Use title
@@ -491,7 +495,7 @@ export const SharePage: React.FC = () => {
                         slugCheckState === 'invalid' ||
                         slugCheckState === 'unavailable'
                       }
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 whitespace-nowrap"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 whitespace-nowrap"
                     >
                       {savingSlug ? <InlineSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                       Save link
@@ -503,7 +507,7 @@ export const SharePage: React.FC = () => {
                           setSlugInput(quiz.slug || '');
                           setEditingSlug(false);
                         }}
-                        className="px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                       >
                         Cancel
                       </button>
@@ -512,12 +516,12 @@ export const SharePage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <p className="font-mono text-slate-600 dark:text-slate-300 truncate">
+                  <p className="font-mono text-slate-600 dark:text-slate-300 wrap-anywhere">
                     Preview: <span className="font-semibold">{draftPreviewUrl}</span>
                   </p>
                   {slugCheckMessage && (
                     <span
-                      className={`font-medium shrink-0 ${
+                      className={`font-medium wrap-anywhere ${
                         slugCheckState === 'available'
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : slugCheckState === 'checking'
@@ -540,8 +544,8 @@ export const SharePage: React.FC = () => {
           </div>
 
           {quiz.slug && (
-            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 grid md:grid-cols-12 gap-6 items-center">
-              <div className="md:col-span-7 space-y-4">
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+              <div className="md:col-span-7 space-y-4 min-w-0">
                 <div>
                   <label
                     htmlFor="public-share-url"
@@ -549,18 +553,18 @@ export const SharePage: React.FC = () => {
                   >
                     Public Student Link
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       id="public-share-url"
                       type="text"
                       readOnly
                       value={publicUrl}
-                      className="flex-1 px-3.5 py-2.5 min-h-[44px] text-sm font-mono bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-sm font-mono bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg min-w-0"
                     />
                     <button
                       type="button"
                       onClick={handleCopy}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap shrink-0"
                     >
                       {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                       {copied ? 'Copied' : 'Copy'}
@@ -579,7 +583,7 @@ export const SharePage: React.FC = () => {
                   <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
                     ·
                   </span>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 wrap-anywhere">
                     Code: {quiz.slug}
                   </span>
                 </div>
@@ -590,14 +594,14 @@ export const SharePage: React.FC = () => {
                   <img
                     src={qrDataUrl}
                     alt={`QR code for ${quiz.title}`}
-                    className="w-44 h-44 rounded-lg bg-white p-2 border border-slate-200"
+                    className="w-44 max-w-full h-auto rounded-lg bg-white p-2 border border-slate-200"
                   />
                 )}
                 <button
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download QR Code (PNG)

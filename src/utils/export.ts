@@ -1,5 +1,7 @@
 import * as XLSX from 'xlsx';
 import {
+  FeedbackQuestionDoc,
+  FeedbackSubmissionDoc,
   FormFieldDoc,
   QuestionDoc,
   QuizResponseDoc,
@@ -65,6 +67,29 @@ export function buildExportDataset(
       ...questionCells,
     ];
   });
+
+  return { headers, rows };
+}
+
+export function buildFeedbackExportDataset(
+  submissions: FeedbackSubmissionDoc[],
+  feedbackQuestions: FeedbackQuestionDoc[]
+): ExportDataset {
+  const sortedQuestions = [...feedbackQuestions].sort((a, b) => a.position - b.position);
+  const headers = [
+    'Submitted Time',
+    'Response ID',
+    ...sortedQuestions.map((q, idx) => `F${idx + 1}: ${q.text}`),
+  ];
+
+  const rows = submissions.map((sub) => [
+    formatDateTime(sub.submittedAt),
+    sub.responseId,
+    ...sortedQuestions.map((q) => {
+      const val = sub.answers?.[q.id];
+      return val !== undefined && val !== null ? String(val) : '';
+    }),
+  ]);
 
   return { headers, rows };
 }

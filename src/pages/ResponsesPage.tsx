@@ -8,8 +8,10 @@ import {
   Download,
   FileSpreadsheet,
   Filter,
+  MessageSquare,
   Search,
   Share2,
+  Star,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import {
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
 import { Pagination } from '../components/Pagination';
+import { PainterlyBackground } from '../components/PainterlyBackground';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
@@ -35,16 +38,24 @@ import {
   getQuizBuilderData,
   gradePendingResponsesForQuiz,
   logAuditEvent,
+  subscribeQuizFeedback,
   subscribeQuizResponses,
 } from '../firebase/quizService';
 import {
+  FeedbackQuestionDoc,
+  FeedbackSubmissionDoc,
   FormFieldDoc,
   QuestionDoc,
   QuizDoc,
   QuizResponseDoc,
   ResponseAnswerDoc,
 } from '../types/quiz';
-import { buildExportDataset, downloadCsv, downloadXlsx } from '../utils/export';
+import {
+  buildExportDataset,
+  buildFeedbackExportDataset,
+  downloadCsv,
+  downloadXlsx,
+} from '../utils/export';
 import { formatDateTime, formatDuration } from '../utils/format';
 import {
   computePaginationWindow,
@@ -64,10 +75,14 @@ export const ResponsesPage: React.FC = () => {
   const [quiz, setQuiz] = useState<QuizDoc | null>(null);
   const [questions, setQuestions] = useState<QuestionDoc[]>([]);
   const [formFields, setFormFields] = useState<FormFieldDoc[]>([]);
+  const [feedbackQuestions, setFeedbackQuestions] = useState<FeedbackQuestionDoc[]>([]);
+  const [feedbackSubmissions, setFeedbackSubmissions] = useState<FeedbackSubmissionDoc[]>([]);
   const [responses, setResponses] = useState<QuizResponseDoc[]>([]);
   const [answersMap, setAnswersMap] = useState<Record<string, Record<string, ResponseAnswerDoc>>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const activeView = searchParams.get('view') === 'feedback' ? 'feedback' : 'responses';
 
   // Live update indicator
   const initialCountRef = useRef<number | null>(null);
@@ -116,7 +131,7 @@ export const ResponsesPage: React.FC = () => {
 
   // Leaderboard & View toggles
   const [anonymizeLeaderboard, setAnonymizeLeaderboard] = useState(false);
-  const [exportingType, setExportingType] = useState<'csv' | 'xlsx' | null>(null);
+  const [exportingType, setExportingType] = useState<'csv' | 'xlsx' | 'feedback_csv' | null>(null);
 
   const updateQueryParams = useCallback(
     (updater: (next: URLSearchParams) => void) => {
@@ -140,7 +155,8 @@ export const ResponsesPage: React.FC = () => {
     }
     if (!quizId) return;
 
-    let unsub: (() => void) | undefined;
+    let unsubResponses: (() => void) | undefined;
+    let unsubFeedback: (() => void) | undefined;
 
     (async () => {
       try {
@@ -153,8 +169,9 @@ export const ResponsesPage: React.FC = () => {
         setQuiz(meta.quiz);
         setQuestions(meta.questions);
         setFormFields(meta.formFields.filter((f) => f.enabled));
+        setFeedbackQuestions(meta.feedbackQuestions || []);
 
-        unsub = subscribeQuizResponses(quizId, (list) => {
+        unsubResponses = subscribeQuizResponses(quizId, (list) => {
           if (initialCountRef.current === null) {
             initialCountRef.current = list.length;
           } else if (list.length > initialCountRef.current) {
@@ -178,6 +195,10 @@ export const ResponsesPage: React.FC = () => {
               .catch((err) => console.error('Failed to grade pending responses:', err));
           }
         });
+
+        unsubFeedback = subscribeQuizFeedback(quizId, (fbList) => {
+          setFeedbackSubmissions(fbList);
+        });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load responses.');
         setLoading(false);
@@ -185,7 +206,8 @@ export const ResponsesPage: React.FC = () => {
     })();
 
     return () => {
-      if (unsub) unsub();
+      if (unsubResponses) unsubResponses();
+      if (unsubFeedback) unsubFeedback();
     };
   }, [quizId, user, authLoading, navigate]);
 
@@ -454,6 +476,85 @@ export const ResponsesPage: React.FC = () => {
     }
   };
 
+  const feedbackStats = useMemo(() => {
+    const ratingValues: number[] = [];
+    const perQuestion = feedbackQuestions.map((fq) => {
+      const answered = feedbackSubmissions
+        .map((sub) => sub.answers?.[fq.id])
+        .filter((v) => v !== undefined && v !== null && String(v).trim() !== '');
+
+      if (fq.type === 'rating') {
+        const nums = answered
+          .map((v) => Number(v))
+          .filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+        ratingValues.push(...nums);
+        const avg =
+          nums.length > 0
+            ? Math.round((nums.reduce((acc, n) => acc + n, 0) / nums.length) * 10) / 10
+            : null;
+        const dist: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+        for (const n of nums) {
+          const rounded = Math.round(n);
+          if (dist[rounded] !== undefined) dist[rounded] += 1;
+        }
+        return { question: fq, count: nums.length, avg, dist };
+      }
+
+      if (fq.type === 'yesno' || fq.type === 'choice') {
+        const optionKeys = fq.type === 'yesno' ? ['Yes', 'No'] : fq.options;
+        const counts = new Map<string, number>();
+        for (const opt of optionKeys) counts.set(opt, 0);
+        for (const val of answered) {
+          const str = String(val);
+          counts.set(str, (counts.get(str) || 0) + 1);
+        }
+        return {
+          question: fq,
+          count: answered.length,
+          optionCounts: Array.from(counts.entries()).map(([label, count]) => ({ label, count })),
+        };
+      }
+
+      return {
+        question: fq,
+        count: answered.length,
+        textAnswers: answered.map((v) => String(v)),
+      };
+    });
+
+    const overallAvgRating =
+      ratingValues.length > 0
+        ? Math.round(
+            (ratingValues.reduce((acc, n) => acc + n, 0) / ratingValues.length) * 10
+          ) / 10
+        : null;
+
+    return {
+      totalSubmissions: feedbackSubmissions.length,
+      overallAvgRating,
+      perQuestion,
+    };
+  }, [feedbackQuestions, feedbackSubmissions]);
+
+  const handleExportFeedbackCsv = async () => {
+    if (!quiz || !user || exportingType) return;
+    setExportingType('feedback_csv');
+    try {
+      const dataset = buildFeedbackExportDataset(feedbackSubmissions, feedbackQuestions);
+      const baseName = `${quiz.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'quiz'}-feedback`;
+      downloadCsv(`${baseName}.csv`, dataset);
+      await logAuditEvent(
+        user.uid,
+        'export_csv',
+        quiz.id,
+        quiz.id,
+        `Exported ${feedbackSubmissions.length} feedback submissions to CSV`
+      );
+    } finally {
+      setExportingType(null);
+    }
+  };
+
   const renderSortIcon = (key: string) => {
     if (sortKey !== key) return <ArrowUpDown className="w-3 h-3 opacity-40" />;
     return sortDir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />;
@@ -481,7 +582,8 @@ export const ResponsesPage: React.FC = () => {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
         <FullPageSpinner label="Loading responses..." />
       </div>
@@ -490,12 +592,17 @@ export const ResponsesPage: React.FC = () => {
 
   if (error || !quiz) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
-        <div className="max-w-lg mx-auto p-6 mt-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center space-y-4">
-          <p className="text-sm text-red-700 dark:text-red-400">{error || 'Quiz not found'}</p>
-          <div className="flex justify-center">
-            <OwnerBackButton />
+        <div className="w-full max-w-full sm:max-w-lg mx-auto px-4 mt-8 sm:mt-12">
+          <div className="p-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl shadow-sm text-center space-y-4">
+            <p className="text-sm text-red-700 dark:text-red-400 wrap-anywhere">
+              {error || 'Quiz not found'}
+            </p>
+            <div className="flex justify-center">
+              <OwnerBackButton className="w-full sm:w-auto" />
+            </div>
           </div>
         </div>
       </div>
@@ -503,45 +610,64 @@ export const ResponsesPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
+      <PainterlyBackground />
       <Navbar />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <main className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <OwnerBackButton />
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white truncate">
-              {quiz.title} — Responses
+            <h1 className="font-display heading-fluid font-bold text-slate-900 dark:text-white truncate min-w-0">
+              {quiz.title} — {activeView === 'feedback' ? 'Feedback' : 'Responses'}
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleExport('csv')}
-              disabled={responses.length === 0 || exportingType !== null}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-            >
-              {exportingType === 'csv' ? <InlineSpinner /> : <Download className="w-3.5 h-3.5" />}
-              Export CSV {hasActiveFilters ? '(Filtered)' : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport('xlsx')}
-              disabled={responses.length === 0 || exportingType !== null}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-            >
-              {exportingType === 'xlsx' ? (
-                <InlineSpinner />
-              ) : (
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              )}
-              Export Excel (.xlsx) {hasActiveFilters ? '(Filtered)' : ''}
-            </button>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+            {activeView === 'feedback' ? (
+              <button
+                type="button"
+                onClick={handleExportFeedbackCsv}
+                disabled={feedbackSubmissions.length === 0 || exportingType !== null}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                {exportingType === 'feedback_csv' ? (
+                  <InlineSpinner />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Export Feedback CSV
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleExport('csv')}
+                  disabled={responses.length === 0 || exportingType !== null}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {exportingType === 'csv' ? <InlineSpinner /> : <Download className="w-3.5 h-3.5" />}
+                  Export CSV {hasActiveFilters ? '(Filtered)' : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExport('xlsx')}
+                  disabled={responses.length === 0 || exportingType !== null}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {exportingType === 'xlsx' ? (
+                    <InlineSpinner />
+                  ) : (
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  )}
+                  Export Excel (.xlsx) {hasActiveFilters ? '(Filtered)' : ''}
+                </button>
+              </>
+            )}
             <Link
               to={`/quiz/${quiz.id}/share`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
             >
               <Share2 className="w-3.5 h-3.5" />
               Share Quiz
@@ -549,95 +675,347 @@ export const ResponsesPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Live New Responses Indicator */}
-        {newResponsesCount > 0 && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-xl px-4 py-3 flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-emerald-900 dark:text-emerald-200">
-              {newResponsesCount} new {newResponsesCount === 1 ? 'response' : 'responses'} received
-              live.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                initialCountRef.current = responses.length;
-                setNewResponsesCount(0);
-              }}
-              className="text-xs font-medium text-emerald-800 dark:text-emerald-300 hover:underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+        {/* View Switcher: Responses vs Feedback */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-slate-200/80 dark:border-slate-800/80 pb-3">
+          <button
+            type="button"
+            onClick={() =>
+              updateQueryParams((next) => {
+                next.delete('view');
+              })
+            }
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium border transition-colors ${
+              activeView === 'responses'
+                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                : 'bg-white/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <span>Responses ({responses.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateQueryParams((next) => {
+                next.set('view', 'feedback');
+              })
+            }
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium border transition-colors ${
+              activeView === 'feedback'
+                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                : 'bg-white/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>Feedback ({feedbackSubmissions.length})</span>
+          </button>
+        </div>
 
-        {/* Summary Cards */}
-        <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Total Responses
-            </p>
-            <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.total}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Average Score</p>
-            <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.avgScore}
-              <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
-                {' '}
-                / {summary.maxPossible}
-              </span>
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Highest Score</p>
-            <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.maxScore}
-              <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
-                {' '}
-                / {summary.maxPossible}
-              </span>
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Pass Rate (&ge;{quiz.passPercent}%)
-            </p>
-            <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.passRate}%
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1 col-span-2 lg:col-span-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Responses Today
-            </p>
-            <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.todayCount}
-            </p>
-          </div>
-        </section>
+        {activeView === 'feedback' ? (
+          <div className="space-y-6">
+            {/* Feedback Summary Cards */}
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Feedback Submissions
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {feedbackStats.totalSubmissions}
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Average Star Rating
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums inline-flex items-center gap-2">
+                  {feedbackStats.overallAvgRating !== null ? (
+                    <>
+                      <span>{feedbackStats.overallAvgRating} / 5</span>
+                      <Star className="w-5 h-5 text-amber-500 fill-amber-500" />
+                    </>
+                  ) : (
+                    <span className="text-base font-medium text-slate-500">No ratings yet</span>
+                  )}
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Feedback Form Status
+                </p>
+                <p className="text-base font-semibold text-slate-900 dark:text-white">
+                  {quiz.feedbackConfig?.enabled
+                    ? `Active (${feedbackQuestions.length} ${
+                        feedbackQuestions.length === 1 ? 'question' : 'questions'
+                      })`
+                    : 'Disabled'}
+                </p>
+              </div>
+            </section>
 
-        {responses.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-4">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              No responses yet. Share your link to start collecting.
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-              Submissions appear here automatically in real time as students complete the quiz.
-            </p>
-            <Link
-              to={`/quiz/${quiz.id}/share`}
-              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
-            >
-              <Share2 className="w-4 h-4" />
-              Open Share Page
-            </Link>
+            {feedbackSubmissions.length === 0 ? (
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-12 text-center space-y-4 shadow-sm">
+                <MessageSquare className="w-8 h-8 text-slate-400 mx-auto" />
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  No feedback submitted yet.
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                  {quiz.feedbackConfig?.enabled
+                    ? 'Students can click "Share your feedback" on the quiz result screen after submitting.'
+                    : 'Enable the feedback form and add questions in the Quiz Builder Feedback tab.'}
+                </p>
+                <Link
+                  to={`/quiz/${quiz.id}/edit?tab=feedback`}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                >
+                  Configure Feedback Form
+                </Link>
+              </div>
+            ) : (
+              <>
+                {/* Question Breakdown */}
+                {feedbackStats.perQuestion.length > 0 && (
+                  <section className="space-y-4">
+                    <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      Summary by Question
+                    </h2>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {feedbackStats.perQuestion.map((stat, idx) => (
+                        <div
+                          key={stat.question.id}
+                          className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-white wrap-anywhere">
+                              F{idx + 1}. {stat.question.text}
+                            </p>
+                            <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                              {stat.count} {stat.count === 1 ? 'reply' : 'replies'}
+                            </span>
+                          </div>
+
+                          {'avg' in stat && (
+                            <div className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-lg font-bold tabular-nums">
+                                  {stat.avg !== null ? `${stat.avg} / 5` : '—'}
+                                </span>
+                                {stat.avg !== null && (
+                                  <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+                                )}
+                              </div>
+                              <div className="space-y-1">
+                                {[5, 4, 3, 2, 1].map((star) => {
+                                  const c = stat.dist?.[star] || 0;
+                                  const pct = stat.count > 0 ? Math.round((c / stat.count) * 100) : 0;
+                                  return (
+                                    <div key={star} className="flex items-center gap-2 text-xs">
+                                      <span className="w-7 font-mono tabular-nums">{star}★</span>
+                                      <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                        <div
+                                          className="h-full rounded-full bg-amber-500"
+                                          style={{ width: `${pct}%` }}
+                                        />
+                                      </div>
+                                      <span className="w-8 text-right tabular-nums text-slate-500">
+                                        {c}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {'optionCounts' in stat && stat.optionCounts && (
+                            <div className="space-y-1.5">
+                              {stat.optionCounts.map((oc) => {
+                                const pct =
+                                  stat.count > 0 ? Math.round((oc.count / stat.count) * 100) : 0;
+                                return (
+                                  <div key={oc.label} className="space-y-1 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-medium wrap-anywhere">{oc.label}</span>
+                                      <span className="tabular-nums text-slate-500 shrink-0">
+                                        {oc.count} ({pct}%)
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-slate-900 dark:bg-slate-100"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {'textAnswers' in stat && stat.textAnswers && (
+                            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                              {stat.textAnswers.length === 0 ? (
+                                <p className="text-xs text-slate-500">No text responses yet.</p>
+                              ) : (
+                                stat.textAnswers.map((txt, tIdx) => (
+                                  <p
+                                    key={tIdx}
+                                    className="text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 rounded-lg px-3 py-2 wrap-anywhere"
+                                  >
+                                    {txt}
+                                  </p>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Individual Feedback Submissions */}
+                <section className="space-y-3">
+                  <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Individual Feedback Submissions ({feedbackSubmissions.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {feedbackSubmissions.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5 text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Submitted {formatDateTime(sub.submittedAt)}
+                          </span>
+                          <Link
+                            to={`/quiz/${quiz.id}/responses/${sub.responseId}`}
+                            className="font-medium text-slate-700 dark:text-slate-300 hover:underline wrap-anywhere"
+                          >
+                            View quiz response ({sub.responseId})
+                          </Link>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {feedbackQuestions.map((fq, idx) => {
+                            const rawVal = sub.answers?.[fq.id];
+                            return (
+                              <div key={fq.id} className="text-sm space-y-0.5">
+                                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 wrap-anywhere">
+                                  F{idx + 1}. {fq.text}
+                                </p>
+                                <p className="text-slate-900 dark:text-slate-100 wrap-anywhere">
+                                  {rawVal !== undefined && rawVal !== null && String(rawVal).trim()
+                                    ? fq.type === 'rating'
+                                      ? `${rawVal} / 5 ★`
+                                      : String(rawVal)
+                                    : '—'}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
           </div>
         ) : (
           <>
+            {/* Live New Responses Indicator */}
+            {newResponsesCount > 0 && (
+              <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm font-medium text-emerald-900 dark:text-emerald-200">
+                  {newResponsesCount} new {newResponsesCount === 1 ? 'response' : 'responses'}{' '}
+                  received live.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    initialCountRef.current = responses.length;
+                    setNewResponsesCount(0);
+                  }}
+                  className="text-xs font-medium text-emerald-800 dark:text-emerald-300 hover:underline self-start sm:self-auto"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Summary Cards */}
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Total Responses
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {summary.total}
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Average Score
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {summary.avgScore}
+                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                    {' '}
+                    / {summary.maxPossible}
+                  </span>
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Highest Score
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {summary.maxScore}
+                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                    {' '}
+                    / {summary.maxPossible}
+                  </span>
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Pass Rate (&ge;{quiz.passPercent}%)
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {summary.passRate}%
+                </p>
+              </div>
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 space-y-1 sm:col-span-2 lg:col-span-1 shadow-sm">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Responses Today
+                </p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {summary.todayCount}
+                </p>
+              </div>
+            </section>
+
+            {responses.length === 0 ? (
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-12 text-center space-y-4 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  No responses yet. Share your link to start collecting.
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                  Submissions appear here automatically in real time as students complete the quiz.
+                </p>
+                <Link
+                  to={`/quiz/${quiz.id}/share`}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                >
+                  <Share2 className="w-4 h-4" />
+                  Open Share Page
+                </Link>
+              </div>
+            ) : (
+          <>
             {/* Charts Grid */}
             <section className="grid lg:grid-cols-3 gap-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Score Distribution
                 </h2>
@@ -659,7 +1037,7 @@ export const ResponsesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Per-Question Accuracy (%)
                 </h2>
@@ -681,7 +1059,7 @@ export const ResponsesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-3 shadow-sm">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Submissions Over Time
                 </h2>
@@ -707,7 +1085,7 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {/* Leaderboard (Top 10) */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+            <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -759,8 +1137,8 @@ export const ResponsesPage: React.FC = () => {
             </section>
 
             {/* Search, Filters & Table */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-4">
+            <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1095,6 +1473,8 @@ export const ResponsesPage: React.FC = () => {
                 loadMoreStep={DEFAULT_LOAD_MORE_STEP}
               />
             </section>
+          </>
+            )}
           </>
         )}
       </main>

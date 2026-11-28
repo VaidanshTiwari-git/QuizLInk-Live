@@ -4,6 +4,7 @@ import { CheckCircle2, Printer, Trash2, XCircle } from 'lucide-react';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
+import { PainterlyBackground } from '../components/PainterlyBackground';
 import { FullPageSpinner } from '../components/Spinner';
 import { useOwnerNavigation } from '../context/OwnerNavigationContext';
 import { useAuth } from '../firebase/authContext';
@@ -81,7 +82,8 @@ export const ResponseDetailPage: React.FC = () => {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
         <FullPageSpinner label="Loading response..." />
       </div>
@@ -90,9 +92,10 @@ export const ResponseDetailPage: React.FC = () => {
 
   if (error || !data) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
-        <div className="max-w-lg mx-auto p-6 mt-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center space-y-4">
+        <div className="max-w-lg mx-auto p-6 mt-12 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl shadow-sm text-center space-y-4">
           <p className="text-sm text-red-700 dark:text-red-400">{error || 'Response not found'}</p>
           <div className="flex justify-center">
             <OwnerBackButton />
@@ -106,18 +109,19 @@ export const ResponseDetailPage: React.FC = () => {
   const activeFields = formFields.filter((f) => f.enabled);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors print:bg-white print:text-slate-900">
+    <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors print:bg-white print:text-slate-900">
+      <PainterlyBackground />
       <Navbar />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6 print-container">
-        <div className="no-print flex flex-wrap items-center justify-between gap-4">
+      <main className="w-full max-w-full lg:max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 print-container">
+        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <OwnerBackButton />
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200/80 dark:border-slate-700/80 rounded-lg shadow-xs hover:bg-white dark:hover:bg-slate-800"
             >
               <Printer className="w-3.5 h-3.5" />
               Print Summary
@@ -125,7 +129,7 @@ export const ResponseDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowDeleteModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-red-700 dark:text-red-400 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-red-700 dark:text-red-400 bg-white/85 dark:bg-slate-900/80 backdrop-blur-sm border border-red-200/80 dark:border-red-900/60 rounded-lg shadow-xs hover:bg-red-50 dark:hover:bg-red-950/40"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Delete Response
@@ -134,11 +138,11 @@ export const ResponseDetailPage: React.FC = () => {
         </div>
 
         {/* Summary Header */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6 print:bg-white print:border-slate-300">
+        <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 sm:p-6 space-y-6 shadow-sm print:bg-white print:border-slate-300 print:shadow-none">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
-            <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{quiz.title}</p>
-              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5 print:text-slate-900">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 wrap-anywhere">{quiz.title}</p>
+              <h1 className="font-display heading-fluid font-bold text-slate-900 dark:text-white mt-0.5 print:text-slate-900 wrap-anywhere">
                 {response.respondentDetails?.full_name || response.email}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -146,8 +150,8 @@ export const ResponseDetailPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-6">
-              <div className="text-right">
+            <div className="flex items-center justify-between sm:justify-end gap-6">
+              <div className="sm:text-right">
                 <p className="text-xs text-slate-500 dark:text-slate-400">Score</p>
                 <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white print:text-slate-900">
                   {response.score} / {response.totalPoints}
@@ -225,7 +229,7 @@ export const ResponseDetailPage: React.FC = () => {
         </section>
 
         {/* Question-by-Question Review */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5 print:bg-white print:border-slate-300">
+        <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-5 shadow-sm print:bg-white print:border-slate-300 print:shadow-none">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white print:text-slate-900">
             Question-by-Question Review
           </h2>

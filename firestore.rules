@@ -80,22 +80,61 @@ service cloud.firestore {
         );
     }
 
+    // Validates quiz theme colors, card style ('glass', 'solid', 'minimal', 'custom'),
+    // typography settings, and optional artwork URLs.
     function isValidTheme(theme) {
       return theme is map
         && theme.keys().hasAll(['primary', 'background', 'logoUrl', 'bannerUrl'])
         && theme.keys().hasOnly([
           'primary', 'background', 'textColor', 'buttonTextColor',
-          'logoUrl', 'bannerUrl', 'backgroundImageUrl', 'welcomeCoverUrl', 'cardStyle'
+          'cardColor', 'cardTextColor', 'buttonColor', 'accentColor',
+          'fontFamily', 'titleSize', 'bodySize',
+          'titleBold', 'titleItalic', 'bodyBold', 'bodyItalic',
+          'textAlign', 'lineSpacing',
+          'logoUrl', 'bannerUrl', 'backgroundImageUrl', 'backgroundArtworkUrls',
+          'welcomeCoverUrl', 'cardStyle'
         ])
         && theme.primary is string && theme.primary.size() >= 4 && theme.primary.size() <= 24
         && theme.background is string && theme.background.size() >= 4 && theme.background.size() <= 24
         && (!('textColor' in theme) || (theme.textColor is string && theme.textColor.size() >= 4 && theme.textColor.size() <= 24))
         && (!('buttonTextColor' in theme) || (theme.buttonTextColor is string && theme.buttonTextColor.size() >= 4 && theme.buttonTextColor.size() <= 24))
+        && (!('cardColor' in theme) || (theme.cardColor is string && theme.cardColor.size() >= 4 && theme.cardColor.size() <= 24))
+        && (!('cardTextColor' in theme) || (theme.cardTextColor is string && theme.cardTextColor.size() >= 4 && theme.cardTextColor.size() <= 24))
+        && (!('buttonColor' in theme) || (theme.buttonColor is string && theme.buttonColor.size() >= 4 && theme.buttonColor.size() <= 24))
+        && (!('accentColor' in theme) || (theme.accentColor is string && theme.accentColor.size() >= 4 && theme.accentColor.size() <= 24))
+        && (!('fontFamily' in theme) || theme.fontFamily in ['system', 'sans', 'serif', 'rounded', 'mono', 'handwritten'])
+        && (!('titleSize' in theme) || (theme.titleSize is number && theme.titleSize >= 18 && theme.titleSize <= 48))
+        && (!('bodySize' in theme) || (theme.bodySize is number && theme.bodySize >= 12 && theme.bodySize <= 24))
+        && (!('titleBold' in theme) || theme.titleBold is bool)
+        && (!('titleItalic' in theme) || theme.titleItalic is bool)
+        && (!('bodyBold' in theme) || theme.bodyBold is bool)
+        && (!('bodyItalic' in theme) || theme.bodyItalic is bool)
+        && (!('textAlign' in theme) || theme.textAlign in ['left', 'center', 'right'])
+        && (!('lineSpacing' in theme) || (theme.lineSpacing is number && theme.lineSpacing >= 1.2 && theme.lineSpacing <= 2.0))
         && isValidImageUrl(theme.logoUrl)
         && isValidImageUrl(theme.bannerUrl)
         && (!('backgroundImageUrl' in theme) || isValidImageUrl(theme.backgroundImageUrl))
+        && (!('backgroundArtworkUrls' in theme) || (
+          theme.backgroundArtworkUrls is list
+          && theme.backgroundArtworkUrls.size() <= 5
+          && (theme.backgroundArtworkUrls.size() == 0 || isValidImageUrl(theme.backgroundArtworkUrls[0]))
+          && (theme.backgroundArtworkUrls.size() <= 1 || isValidImageUrl(theme.backgroundArtworkUrls[1]))
+          && (theme.backgroundArtworkUrls.size() <= 2 || isValidImageUrl(theme.backgroundArtworkUrls[2]))
+          && (theme.backgroundArtworkUrls.size() <= 3 || isValidImageUrl(theme.backgroundArtworkUrls[3]))
+          && (theme.backgroundArtworkUrls.size() <= 4 || isValidImageUrl(theme.backgroundArtworkUrls[4]))
+        ))
         && (!('welcomeCoverUrl' in theme) || isValidImageUrl(theme.welcomeCoverUrl))
-        && (!('cardStyle' in theme) || theme.cardStyle in ['glass', 'solid', 'minimal']);
+        && (!('cardStyle' in theme) || theme.cardStyle in ['glass', 'solid', 'minimal', 'custom']);
+    }
+
+    // Validates optional end-of-quiz feedback toggle, heading, and intro copy on quiz documents.
+    function isValidFeedbackConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['enabled', 'heading', 'intro'])
+        && cfg.keys().hasOnly(['enabled', 'heading', 'intro'])
+        && cfg.enabled is bool
+        && cfg.heading is string && cfg.heading.size() <= 160
+        && cfg.intro is string && cfg.intro.size() <= 1000;
     }
 
     function isValidUser(data) {
@@ -132,8 +171,8 @@ service cloud.firestore {
           'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
           'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
           'showScoreImmediately', 'showAnswersAfterSubmit', 'passPercent',
-          'accessCodeHash', 'theme', 'slug', 'slugCustomized', 'status', 'tabSwitchTracking',
-          'responseCount', 'createdAt', 'updatedAt'
+          'accessCodeHash', 'theme', 'feedbackConfig', 'slug', 'slugCustomized',
+          'status', 'tabSwitchTracking', 'responseCount', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
@@ -152,6 +191,7 @@ service cloud.firestore {
         && data.passPercent is number && data.passPercent >= 0 && data.passPercent <= 100
         && data.accessCodeHash is string && data.accessCodeHash.size() <= 128
         && isValidTheme(data.theme)
+        && (!('feedbackConfig' in data) || isValidFeedbackConfig(data.feedbackConfig))
         && (data.slug == '' || isValidSlug(data.slug))
         && (!('slugCustomized' in data) || data.slugCustomized is bool)
         && data.status in ['draft', 'published', 'paused', 'closed']
@@ -217,6 +257,27 @@ service cloud.firestore {
       return data.keys().hasAll(['createdAt'])
         && data.keys().hasOnly(['createdAt'])
         && data.createdAt is timestamp;
+    }
+
+    // Validates owner-defined feedback questions stored in quizzes/{quizId}/feedbackForm/{questionId}.
+    function isValidFeedbackQuestion(data) {
+      return data.keys().hasAll(['text', 'type', 'required', 'position', 'options'])
+        && data.keys().hasOnly(['text', 'type', 'required', 'position', 'options'])
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.type in ['rating', 'short', 'long', 'yesno', 'choice']
+        && data.required is bool
+        && data.position is number && data.position >= 0 && data.position <= 100
+        && data.options is list && data.options.size() <= 50
+        && (data.options.size() == 0 || data.options[0] is string);
+    }
+
+    // Validates student feedback submissions stored in quizzes/{quizId}/feedback/{feedbackId}.
+    function isValidFeedbackSubmission(data) {
+      return data.keys().hasAll(['responseId', 'answers', 'submittedAt'])
+        && data.keys().hasOnly(['responseId', 'answers', 'submittedAt'])
+        && isValidId(data.responseId)
+        && data.answers is map && data.answers.size() <= 50
+        && data.submittedAt is timestamp;
     }
 
     function isValidDeviceInfo(deviceInfo) {
@@ -361,13 +422,13 @@ service cloud.firestore {
           )
         )
         && (
-          // Action 1: Edit quiz details, schedule, settings, or theme
+          // Action 1: Edit quiz details, schedule, settings, theme, or feedback configuration
           incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'description', 'welcomeMessage', 'thankYouMessage',
             'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
             'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
             'showScoreImmediately', 'showAnswersAfterSubmit', 'passPercent',
-            'accessCodeHash', 'theme', 'tabSwitchTracking', 'updatedAt'
+            'accessCodeHash', 'theme', 'feedbackConfig', 'tabSwitchTracking', 'updatedAt'
           ])
           // Action 2: Publish, pause, resume, close, or update custom slug
           || incoming().diff(existing()).affectedKeys().hasOnly([
@@ -462,6 +523,42 @@ service cloud.firestore {
         allow delete: if isValidId(quizId) && isValidId(fieldId)
           && isVerifiedUser()
           && isQuizOwner(quizId);
+      }
+
+      // End-of-quiz feedback questions: owners can read and write; students/public can read only when published.
+      match /feedbackForm/{questionId} {
+        allow get: if isValidId(quizId) && isValidId(questionId) && (isQuizOwner(quizId) || isQuizPublished(quizId));
+        allow list: if isQuizOwner(quizId) || isQuizPublished(quizId);
+        allow create: if isValidId(quizId) && isValidId(questionId)
+          && isVerifiedUser()
+          && isValidFeedbackQuestion(incoming())
+          && isQuizOwner(quizId);
+        allow update: if isValidId(quizId) && isValidId(questionId)
+          && isVerifiedUser()
+          && isValidFeedbackQuestion(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'type', 'required', 'position', 'options'
+          ])
+          && isQuizOwner(quizId);
+        allow delete: if isValidId(quizId) && isValidId(questionId)
+          && isVerifiedUser()
+          && isQuizOwner(quizId);
+      }
+
+      // End-of-quiz student feedback: stored separately from quiz responses; created once per responseId
+      // (feedbackId == responseId, updates disallowed); strictly owner-only for reading and deletion.
+      match /feedback/{feedbackId} {
+        allow get: if isValidId(quizId) && isValidId(feedbackId) && isQuizOwner(quizId);
+        allow list: if isQuizOwner(quizId);
+        allow create: if isValidId(quizId)
+          && isValidId(feedbackId)
+          && isQuizPublished(quizId)
+          && isValidFeedbackSubmission(incoming())
+          && feedbackId == incoming().responseId
+          && incoming().submittedAt == request.time
+          && exists(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(feedbackId));
+        allow update: if false;
+        allow delete: if isValidId(quizId) && isValidId(feedbackId) && isQuizOwner(quizId);
       }
 
       // Email-hash locks for enforcing one attempt per email without exposing PII

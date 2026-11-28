@@ -4,18 +4,66 @@ export type QuestionType = 'single' | 'multiple' | 'truefalse' | 'short';
 
 export type FormFieldType = 'text' | 'email' | 'phone' | 'number' | 'dropdown' | 'yesno' | 'select';
 
-export type QuizCardStyle = 'glass' | 'solid' | 'minimal';
+export type QuizCardStyle = 'glass' | 'solid' | 'minimal' | 'custom';
+
+export type QuizFontFamily =
+  | 'system'
+  | 'sans'
+  | 'serif'
+  | 'rounded'
+  | 'mono'
+  | 'handwritten';
+
+export type QuizTextAlign = 'left' | 'center' | 'right';
 
 export interface QuizTheme {
   primary: string;
   background: string;
   textColor: string;
   buttonTextColor: string;
+  cardColor?: string;
+  cardTextColor?: string;
+  buttonColor?: string;
+  accentColor?: string;
+  fontFamily?: QuizFontFamily;
+  titleSize?: number;
+  bodySize?: number;
+  titleBold?: boolean;
+  titleItalic?: boolean;
+  bodyBold?: boolean;
+  bodyItalic?: boolean;
+  textAlign?: QuizTextAlign;
+  lineSpacing?: number;
   logoUrl: string;
   bannerUrl: string;
   backgroundImageUrl: string;
+  backgroundArtworkUrls?: string[];
   welcomeCoverUrl?: string;
   cardStyle: QuizCardStyle;
+}
+
+export type FeedbackQuestionType = 'rating' | 'short' | 'long' | 'yesno' | 'choice';
+
+export interface FeedbackConfig {
+  enabled: boolean;
+  heading: string;
+  intro: string;
+}
+
+export interface FeedbackQuestionDoc {
+  id: string;
+  text: string;
+  type: FeedbackQuestionType;
+  required: boolean;
+  position: number;
+  options: string[];
+}
+
+export interface FeedbackSubmissionDoc {
+  id: string;
+  responseId: string;
+  answers: Record<string, string | number>;
+  submittedAt: Date;
 }
 
 export interface QuizDoc {
@@ -37,6 +85,7 @@ export interface QuizDoc {
   passPercent: number;
   accessCodeHash: string;
   theme: QuizTheme;
+  feedbackConfig?: FeedbackConfig;
   slug: string;
   slugCustomized?: boolean;
   status: QuizStatus;

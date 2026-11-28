@@ -20,12 +20,18 @@ import {
   AnswerKeyDoc,
   AnswerReviewItem,
   EditableQuestion,
+  FeedbackConfig,
+  FeedbackQuestionDoc,
+  FeedbackQuestionType,
+  FeedbackSubmissionDoc,
   FormFieldDoc,
   QuestionDoc,
   QuizCardStyle,
   QuizDoc,
+  QuizFontFamily,
   QuizResponseDoc,
   QuizStatus,
+  QuizTextAlign,
   QuizTheme,
   ResponseAnswerDoc,
   StudentAnswerDraft,
@@ -49,6 +55,19 @@ export const DEFAULT_THEME: QuizTheme = {
   background: '#F8FAFC',
   textColor: '#0F172A',
   buttonTextColor: '#FFFFFF',
+  cardColor: '#FFFFFF',
+  cardTextColor: '#0F172A',
+  buttonColor: '#1E293B',
+  accentColor: '#2563EB',
+  fontFamily: 'sans',
+  titleSize: 28,
+  bodySize: 16,
+  titleBold: true,
+  titleItalic: false,
+  bodyBold: false,
+  bodyItalic: false,
+  textAlign: 'left',
+  lineSpacing: 1.5,
   logoUrl: '',
   bannerUrl: '',
   backgroundImageUrl: '',
@@ -56,11 +75,97 @@ export const DEFAULT_THEME: QuizTheme = {
   cardStyle: 'solid',
 };
 
+export const DEFAULT_FEEDBACK_CONFIG: FeedbackConfig = {
+  enabled: false,
+  heading: 'Share your feedback',
+  intro: 'Let us know how this quiz went for you.',
+};
+
 function sanitizeImageField(url: string | undefined): string {
   const trimmed = (url || '').trim();
   if (!trimmed) return '';
   if (!isSafeImageSource(trimmed)) return '';
-  return trimmed.slice(0, 420_000);
+  const normalized = trimmed.replace(
+    /^data:image\/(jpeg|png|webp|gif);base64,/i,
+    (_, fmt: string) => `data:image/${fmt.toLowerCase()};base64,`
+  );
+  return normalized.slice(0, 420_000);
+}
+
+function sanitizeThemeColor(value: string | undefined, fallback: string): string {
+  const trimmed = (value || '').trim();
+  if (trimmed.length >= 4 && trimmed.length <= 24) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+function buildSanitizedTheme(theme: QuizTheme): Record<string, unknown> {
+  const cleanArtworkUrls = (theme.backgroundArtworkUrls || [])
+    .map((u) => sanitizeImageField(u))
+    .filter(Boolean)
+    .slice(0, 5);
+
+  const cardColor = sanitizeThemeColor(theme.cardColor, DEFAULT_THEME.cardColor || '#FFFFFF');
+  const cardTextColor = sanitizeThemeColor(
+    theme.cardTextColor,
+    sanitizeThemeColor(theme.textColor, DEFAULT_THEME.cardTextColor || '#0F172A')
+  );
+  const buttonColor = sanitizeThemeColor(
+    theme.buttonColor,
+    sanitizeThemeColor(theme.primary, DEFAULT_THEME.buttonColor || '#1E293B')
+  );
+  const accentColor = sanitizeThemeColor(
+    theme.accentColor,
+    sanitizeThemeColor(theme.primary, DEFAULT_THEME.accentColor || '#2563EB')
+  );
+
+  const validFonts: QuizFontFamily[] = ['system', 'sans', 'serif', 'rounded', 'mono', 'handwritten'];
+  const validAligns: QuizTextAlign[] = ['left', 'center', 'right'];
+  const validCardStyles: QuizCardStyle[] = ['glass', 'solid', 'minimal', 'custom'];
+
+  const safeFontFamily: QuizFontFamily = validFonts.includes(theme.fontFamily as QuizFontFamily)
+    ? (theme.fontFamily as QuizFontFamily)
+    : 'sans';
+  const safeTextAlign: QuizTextAlign = validAligns.includes(theme.textAlign as QuizTextAlign)
+    ? (theme.textAlign as QuizTextAlign)
+    : 'left';
+  const safeCardStyle: QuizCardStyle = validCardStyles.includes(theme.cardStyle as QuizCardStyle)
+    ? theme.cardStyle
+    : 'solid';
+
+  const safeTitleSize = Math.max(18, Math.min(48, Math.round(Number(theme.titleSize ?? 28) || 28)));
+  const safeBodySize = Math.max(12, Math.min(24, Math.round(Number(theme.bodySize ?? 16) || 16)));
+  const safeLineSpacing = Math.max(
+    1.2,
+    Math.min(2.0, Math.round((Number(theme.lineSpacing ?? 1.5) || 1.5) * 100) / 100)
+  );
+
+  return {
+    primary: sanitizeThemeColor(theme.primary, buttonColor),
+    background: sanitizeThemeColor(theme.background, DEFAULT_THEME.background),
+    textColor: sanitizeThemeColor(theme.textColor, cardTextColor),
+    buttonTextColor: sanitizeThemeColor(theme.buttonTextColor, DEFAULT_THEME.buttonTextColor),
+    cardColor,
+    cardTextColor,
+    buttonColor,
+    accentColor,
+    fontFamily: safeFontFamily,
+    titleSize: safeTitleSize,
+    bodySize: safeBodySize,
+    titleBold: theme.titleBold !== undefined ? Boolean(theme.titleBold) : true,
+    titleItalic: Boolean(theme.titleItalic),
+    bodyBold: Boolean(theme.bodyBold),
+    bodyItalic: Boolean(theme.bodyItalic),
+    textAlign: safeTextAlign,
+    lineSpacing: safeLineSpacing,
+    logoUrl: sanitizeImageField(theme.logoUrl),
+    bannerUrl: sanitizeImageField(theme.bannerUrl),
+    backgroundImageUrl: sanitizeImageField(theme.backgroundImageUrl),
+    ...(cleanArtworkUrls.length > 0 ? { backgroundArtworkUrls: cleanArtworkUrls } : {}),
+    welcomeCoverUrl: sanitizeImageField(theme.welcomeCoverUrl),
+    cardStyle: safeCardStyle,
+  };
 }
 
 export function createDefaultFormFields(): FormFieldDoc[] {
@@ -160,6 +265,24 @@ function toNullableDate(val: unknown): Date | null {
 
 function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
   const themeRaw = (data.theme as Record<string, unknown>) || {};
+  const feedbackRaw = (data.feedbackConfig as Record<string, unknown>) || {};
+  const validFonts: QuizFontFamily[] = ['system', 'sans', 'serif', 'rounded', 'mono', 'handwritten'];
+  const validAligns: QuizTextAlign[] = ['left', 'center', 'right'];
+  const validCardStyles: QuizCardStyle[] = ['glass', 'solid', 'minimal', 'custom'];
+
+  const fontFamily = validFonts.includes(String(themeRaw.fontFamily) as QuizFontFamily)
+    ? (String(themeRaw.fontFamily) as QuizFontFamily)
+    : DEFAULT_THEME.fontFamily;
+  const textAlign = validAligns.includes(String(themeRaw.textAlign) as QuizTextAlign)
+    ? (String(themeRaw.textAlign) as QuizTextAlign)
+    : DEFAULT_THEME.textAlign;
+  const cardStyle = validCardStyles.includes(String(themeRaw.cardStyle) as QuizCardStyle)
+    ? (String(themeRaw.cardStyle) as QuizCardStyle)
+    : 'solid';
+
+  const primary = String(themeRaw.primary || DEFAULT_THEME.primary);
+  const textColor = String(themeRaw.textColor || DEFAULT_THEME.textColor);
+
   return {
     id,
     ownerId: String(data.ownerId || ''),
@@ -179,17 +302,36 @@ function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
     passPercent: Number(data.passPercent ?? 50),
     accessCodeHash: String(data.accessCodeHash || ''),
     theme: {
-      primary: String(themeRaw.primary || DEFAULT_THEME.primary),
+      primary,
       background: String(themeRaw.background || DEFAULT_THEME.background),
-      textColor: String(themeRaw.textColor || DEFAULT_THEME.textColor),
+      textColor,
       buttonTextColor: String(themeRaw.buttonTextColor || DEFAULT_THEME.buttonTextColor),
+      cardColor: String(themeRaw.cardColor || DEFAULT_THEME.cardColor),
+      cardTextColor: String(themeRaw.cardTextColor || textColor),
+      buttonColor: String(themeRaw.buttonColor || primary),
+      accentColor: String(themeRaw.accentColor || primary),
+      fontFamily,
+      titleSize: Math.max(18, Math.min(48, Number(themeRaw.titleSize ?? DEFAULT_THEME.titleSize) || 28)),
+      bodySize: Math.max(12, Math.min(24, Number(themeRaw.bodySize ?? DEFAULT_THEME.bodySize) || 16)),
+      titleBold: themeRaw.titleBold !== undefined ? Boolean(themeRaw.titleBold) : DEFAULT_THEME.titleBold,
+      titleItalic: Boolean(themeRaw.titleItalic),
+      bodyBold: Boolean(themeRaw.bodyBold),
+      bodyItalic: Boolean(themeRaw.bodyItalic),
+      textAlign,
+      lineSpacing: Math.max(1.2, Math.min(2.0, Number(themeRaw.lineSpacing ?? DEFAULT_THEME.lineSpacing) || 1.5)),
       logoUrl: String(themeRaw.logoUrl || ''),
       bannerUrl: String(themeRaw.bannerUrl || ''),
       backgroundImageUrl: String(themeRaw.backgroundImageUrl || ''),
+      backgroundArtworkUrls: Array.isArray(themeRaw.backgroundArtworkUrls)
+        ? themeRaw.backgroundArtworkUrls.map(String).filter(Boolean).slice(0, 5)
+        : [],
       welcomeCoverUrl: String(themeRaw.welcomeCoverUrl || ''),
-      cardStyle: (['glass', 'solid', 'minimal'].includes(String(themeRaw.cardStyle))
-        ? String(themeRaw.cardStyle)
-        : 'solid') as QuizCardStyle,
+      cardStyle,
+    },
+    feedbackConfig: {
+      enabled: Boolean(feedbackRaw.enabled),
+      heading: String(feedbackRaw.heading ?? DEFAULT_FEEDBACK_CONFIG.heading),
+      intro: String(feedbackRaw.intro ?? DEFAULT_FEEDBACK_CONFIG.intro),
     },
     slug: String(data.slug || ''),
     slugCustomized: Boolean(data.slugCustomized),
@@ -513,6 +655,7 @@ export async function getQuizBuilderData(quizId: string): Promise<{
   quiz: QuizDoc;
   questions: EditableQuestion[];
   formFields: FormFieldDoc[];
+  feedbackQuestions: FeedbackQuestionDoc[];
 } | null> {
   const path = `quizzes/${quizId}`;
   try {
@@ -520,11 +663,12 @@ export async function getQuizBuilderData(quizId: string): Promise<{
     if (!quizSnap.exists()) return null;
     const quiz = mapQuizDoc(quizSnap.id, quizSnap.data());
 
-    const [qSnap, optSnap, akSnap, ffSnap] = await Promise.all([
+    const [qSnap, optSnap, akSnap, ffSnap, fbSnap] = await Promise.all([
       getDocs(query(collection(db, 'quizzes', quizId, 'questions'), orderBy('position', 'asc'))),
       getDocs(collection(db, 'quizzes', quizId, 'options')),
       getDocs(collection(db, 'quizzes', quizId, 'answerKeys')),
       getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
+      getDocs(query(collection(db, 'quizzes', quizId, 'feedbackForm'), orderBy('position', 'asc'))),
     ]);
 
     const optionsByQuestion = new Map<string, EditableQuestion['options']>();
@@ -594,7 +738,23 @@ export async function getQuizBuilderData(quizId: string): Promise<{
       };
     });
 
-    return { quiz, questions, formFields };
+    const validFeedbackTypes: FeedbackQuestionType[] = ['rating', 'short', 'long', 'yesno', 'choice'];
+    const feedbackQuestions: FeedbackQuestionDoc[] = fbSnap.docs.map((d) => {
+      const data = d.data();
+      const qType = validFeedbackTypes.includes(String(data.type) as FeedbackQuestionType)
+        ? (String(data.type) as FeedbackQuestionType)
+        : 'short';
+      return {
+        id: d.id,
+        text: String(data.text || ''),
+        type: qType,
+        required: Boolean(data.required),
+        position: Number(data.position ?? 0),
+        options: Array.isArray(data.options) ? data.options.map(String) : [],
+      };
+    });
+
+    return { quiz, questions, formFields, feedbackQuestions };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
   }
@@ -619,6 +779,7 @@ export async function saveQuizDraft(
     passPercent: number;
     accessCodeHash: string;
     theme: QuizTheme;
+    feedbackConfig?: FeedbackConfig;
     tabSwitchTracking: boolean;
   },
   questions: EditableQuestion[],
@@ -628,7 +789,8 @@ export async function saveQuizDraft(
     status: QuizStatus;
     currentSlug: string;
     slugCustomized?: boolean;
-  }
+  },
+  feedbackQuestions?: FeedbackQuestionDoc[]
 ): Promise<string | undefined> {
   const path = `quizzes/${quizId}`;
   try {
@@ -650,27 +812,29 @@ export async function saveQuizDraft(
       showAnswersAfterSubmit: Boolean(quizPatch.showAnswersAfterSubmit),
       passPercent: Math.max(0, Math.min(100, Number(quizPatch.passPercent) || 0)),
       accessCodeHash: quizPatch.accessCodeHash.slice(0, 128),
-      theme: {
-        primary: quizPatch.theme.primary.slice(0, 24),
-        background: quizPatch.theme.background.slice(0, 24),
-        textColor: (quizPatch.theme.textColor || DEFAULT_THEME.textColor).slice(0, 24),
-        buttonTextColor: (quizPatch.theme.buttonTextColor || DEFAULT_THEME.buttonTextColor).slice(0, 24),
-        logoUrl: sanitizeImageField(quizPatch.theme.logoUrl),
-        bannerUrl: sanitizeImageField(quizPatch.theme.bannerUrl),
-        backgroundImageUrl: sanitizeImageField(quizPatch.theme.backgroundImageUrl),
-        welcomeCoverUrl: sanitizeImageField(quizPatch.theme.welcomeCoverUrl),
-        cardStyle: quizPatch.theme.cardStyle || 'solid',
-      },
+      theme: buildSanitizedTheme(quizPatch.theme),
+      ...(quizPatch.feedbackConfig
+        ? {
+            feedbackConfig: {
+              enabled: Boolean(quizPatch.feedbackConfig.enabled),
+              heading: (quizPatch.feedbackConfig.heading || '').slice(0, 160),
+              intro: (quizPatch.feedbackConfig.intro || '').slice(0, 1000),
+            },
+          }
+        : {}),
       tabSwitchTracking: Boolean(quizPatch.tabSwitchTracking),
       updatedAt: serverTimestamp(),
     });
 
     // Fetch existing subcollection IDs to delete removed docs cleanly
-    const [existingQ, existingOpt, existingAk, existingFf] = await Promise.all([
+    const [existingQ, existingOpt, existingAk, existingFf, existingFb] = await Promise.all([
       getDocs(collection(db, 'quizzes', quizId, 'questions')),
       getDocs(collection(db, 'quizzes', quizId, 'options')),
       getDocs(collection(db, 'quizzes', quizId, 'answerKeys')),
       getDocs(collection(db, 'quizzes', quizId, 'formFields')),
+      feedbackQuestions !== undefined
+        ? getDocs(collection(db, 'quizzes', quizId, 'feedbackForm'))
+        : Promise.resolve(null),
     ]);
 
     const keepQIds = new Set(questions.map((q) => q.id));
@@ -699,6 +863,15 @@ export async function saveQuizDraft(
     for (const d of existingFf.docs) {
       if (!keepFfIds.has(d.id)) {
         ops.push((b) => b.delete(d.ref));
+      }
+    }
+
+    if (feedbackQuestions !== undefined && existingFb) {
+      const keepFbIds = new Set(feedbackQuestions.map((fq) => fq.id));
+      for (const d of existingFb.docs) {
+        if (!keepFbIds.has(d.id)) {
+          ops.push((b) => b.delete(d.ref));
+        }
       }
     }
 
@@ -769,6 +942,24 @@ export async function saveQuizDraft(
         })
       );
     });
+
+    if (feedbackQuestions !== undefined) {
+      feedbackQuestions.slice(0, 50).forEach((fq, idx) => {
+        const cleanOptions =
+          fq.type === 'choice'
+            ? fq.options.map((o) => o.trim()).filter(Boolean).slice(0, 50)
+            : [];
+        ops.push((b) =>
+          b.set(doc(db, 'quizzes', quizId, 'feedbackForm', fq.id), {
+            text: (fq.text || 'Feedback question').slice(0, 500),
+            type: fq.type,
+            required: Boolean(fq.required),
+            position: idx,
+            options: cleanOptions,
+          })
+        );
+      });
+    }
 
     // Commit in chunks of 400 (Firestore batch limit is 500)
     for (let i = 0; i < ops.length; i += 400) {
@@ -888,25 +1079,25 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
     await setDoc(doc(db, 'quizzes', newQuizId), {
       ownerId,
       title: copyTitle,
-      description: data.quiz.description,
-      welcomeMessage: data.quiz.welcomeMessage,
-      thankYouMessage: data.quiz.thankYouMessage,
-      resultMessage: data.quiz.resultMessage,
+      description: data.quiz.description.slice(0, 2000),
+      welcomeMessage: data.quiz.welcomeMessage.slice(0, 2000),
+      thankYouMessage: data.quiz.thankYouMessage.slice(0, 2000),
+      resultMessage: data.quiz.resultMessage.slice(0, 2000),
       startAt: data.quiz.startAt ? Timestamp.fromDate(data.quiz.startAt) : null,
       endAt: data.quiz.endAt ? Timestamp.fromDate(data.quiz.endAt) : null,
-      timeLimitMinutes: data.quiz.timeLimitMinutes,
-      attemptLimitPerEmail: data.quiz.attemptLimitPerEmail,
-      shuffleQuestions: data.quiz.shuffleQuestions,
-      shuffleOptions: data.quiz.shuffleOptions,
-      showScoreImmediately: data.quiz.showScoreImmediately,
-      showAnswersAfterSubmit: data.quiz.showAnswersAfterSubmit,
-      passPercent: data.quiz.passPercent,
+      timeLimitMinutes: Math.max(0, Math.min(1440, Number(data.quiz.timeLimitMinutes) || 0)),
+      attemptLimitPerEmail: Boolean(data.quiz.attemptLimitPerEmail),
+      shuffleQuestions: Boolean(data.quiz.shuffleQuestions),
+      shuffleOptions: Boolean(data.quiz.shuffleOptions),
+      showScoreImmediately: Boolean(data.quiz.showScoreImmediately),
+      showAnswersAfterSubmit: Boolean(data.quiz.showAnswersAfterSubmit),
+      passPercent: Math.max(0, Math.min(100, Number(data.quiz.passPercent) || 0)),
       accessCodeHash: '',
-      theme: data.quiz.theme,
+      theme: buildSanitizedTheme(data.quiz.theme),
       slug: '',
       slugCustomized: false,
       status: 'draft',
-      tabSwitchTracking: data.quiz.tabSwitchTracking,
+      tabSwitchTracking: Boolean(data.quiz.tabSwitchTracking),
       responseCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -931,6 +1122,11 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
       id: generateId('ff'),
     }));
 
+    const clonedFeedbackQuestions: FeedbackQuestionDoc[] = data.feedbackQuestions.map((fq) => ({
+      ...fq,
+      id: generateId('fbq'),
+    }));
+
     await saveQuizDraft(
       newQuizId,
       {
@@ -950,6 +1146,7 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         passPercent: data.quiz.passPercent,
         accessCodeHash: '',
         theme: data.quiz.theme,
+        feedbackConfig: data.quiz.feedbackConfig,
         tabSwitchTracking: data.quiz.tabSwitchTracking,
       },
       clonedQuestions,
@@ -959,7 +1156,8 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         status: 'draft',
         currentSlug: '',
         slugCustomized: false,
-      }
+      },
+      clonedFeedbackQuestions
     );
 
     return newQuizId;
@@ -994,21 +1192,26 @@ export async function logAuditEvent(
 export async function deleteQuizCompletely(quiz: QuizDoc, ownerId: string): Promise<void> {
   const path = `quizzes/${quiz.id}`;
   try {
-    const [qSnap, optSnap, akSnap, ffSnap, respSnap, lockSnap, ownerSlugsSnap] = await Promise.all([
-      getDocs(collection(db, 'quizzes', quiz.id, 'questions')),
-      getDocs(collection(db, 'quizzes', quiz.id, 'options')),
-      getDocs(collection(db, 'quizzes', quiz.id, 'answerKeys')),
-      getDocs(collection(db, 'quizzes', quiz.id, 'formFields')),
-      getDocs(collection(db, 'quizzes', quiz.id, 'responses')),
-      getDocs(collection(db, 'quizzes', quiz.id, 'attemptLocks')),
-      getDocs(query(collection(db, 'slugs'), where('ownerId', '==', ownerId))),
-    ]);
+    const [qSnap, optSnap, akSnap, ffSnap, fbFormSnap, fbSnap, respSnap, lockSnap, ownerSlugsSnap] =
+      await Promise.all([
+        getDocs(collection(db, 'quizzes', quiz.id, 'questions')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'options')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'answerKeys')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'formFields')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'feedbackForm')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'feedback')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'responses')),
+        getDocs(collection(db, 'quizzes', quiz.id, 'attemptLocks')),
+        getDocs(query(collection(db, 'slugs'), where('ownerId', '==', ownerId))),
+      ]);
 
     const deleteRefs = [
       ...qSnap.docs.map((d) => d.ref),
       ...optSnap.docs.map((d) => d.ref),
       ...akSnap.docs.map((d) => d.ref),
       ...ffSnap.docs.map((d) => d.ref),
+      ...fbFormSnap.docs.map((d) => d.ref),
+      ...fbSnap.docs.map((d) => d.ref),
       ...lockSnap.docs.map((d) => d.ref),
       ...ownerSlugsSnap.docs
         .filter((d) => d.data().quizId === quiz.id)
@@ -1289,6 +1492,7 @@ export async function getPublicQuizBySlug(slug: string): Promise<{
   quiz: QuizDoc;
   questions: QuestionDoc[];
   formFields: FormFieldDoc[];
+  feedbackQuestions: FeedbackQuestionDoc[];
   redirectToSlug?: string;
 } | null> {
   const cleanSlug = slug.trim().toLowerCase();
@@ -1316,18 +1520,22 @@ export async function getPublicQuizBySlug(slug: string): Promise<{
           quiz,
           questions: [],
           formFields: [],
+          feedbackQuestions: [],
           redirectToSlug: canonicalSlug,
         };
       }
     }
 
     if (quiz.status !== 'published') {
-      return { quiz, questions: [], formFields: [] };
+      return { quiz, questions: [], formFields: [], feedbackQuestions: [] };
     }
 
-    const [qSnap, ffSnap] = await Promise.all([
+    const [qSnap, ffSnap, fbSnap] = await Promise.all([
       getDocs(query(collection(db, 'quizzes', quizId, 'questions'), orderBy('position', 'asc'))),
       getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
+      quiz.feedbackConfig?.enabled
+        ? getDocs(query(collection(db, 'quizzes', quizId, 'feedbackForm'), orderBy('position', 'asc')))
+        : Promise.resolve(null),
     ]);
 
     const questions: QuestionDoc[] = qSnap.docs.map((d) => {
@@ -1362,7 +1570,25 @@ export async function getPublicQuizBySlug(slug: string): Promise<{
       })
       .filter((f) => f.enabled);
 
-    return { quiz, questions, formFields };
+    const validFeedbackTypes: FeedbackQuestionType[] = ['rating', 'short', 'long', 'yesno', 'choice'];
+    const feedbackQuestions: FeedbackQuestionDoc[] = fbSnap
+      ? fbSnap.docs.map((d) => {
+          const data = d.data();
+          const qType = validFeedbackTypes.includes(String(data.type) as FeedbackQuestionType)
+            ? (String(data.type) as FeedbackQuestionType)
+            : 'short';
+          return {
+            id: d.id,
+            text: String(data.text || ''),
+            type: qType,
+            required: Boolean(data.required),
+            position: Number(data.position ?? 0),
+            options: Array.isArray(data.options) ? data.options.map(String) : [],
+          };
+        })
+      : [];
+
+    return { quiz, questions, formFields, feedbackQuestions };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, slugPath);
   }
@@ -1372,6 +1598,7 @@ export async function getOwnerPreviewQuiz(quizId: string): Promise<{
   quiz: QuizDoc;
   questions: EditableQuestion[];
   formFields: FormFieldDoc[];
+  feedbackQuestions: FeedbackQuestionDoc[];
 } | null> {
   const data = await getQuizBuilderData(quizId);
   if (!data) return null;
@@ -1379,7 +1606,63 @@ export async function getOwnerPreviewQuiz(quizId: string): Promise<{
     quiz: data.quiz,
     questions: data.questions,
     formFields: data.formFields.filter((f) => f.enabled),
+    feedbackQuestions: data.feedbackQuestions,
   };
+}
+
+export async function submitQuizFeedback(params: {
+  quizId: string;
+  responseId: string;
+  answers: Record<string, string | number>;
+}): Promise<void> {
+  const { quizId, responseId, answers } = params;
+  const path = `quizzes/${quizId}/feedback/${responseId}`;
+  const cleanAnswers: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(answers)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      cleanAnswers[k] = v;
+    } else if (typeof v === 'string' && v.trim()) {
+      cleanAnswers[k] = v.trim().slice(0, 2000);
+    }
+  }
+
+  try {
+    await setDoc(doc(db, 'quizzes', quizId, 'feedback', responseId), {
+      responseId,
+      answers: cleanAnswers,
+      submittedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error('Feedback has already been submitted for this response or the quiz is closed.');
+    }
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeQuizFeedback(
+  quizId: string,
+  onData: (submissions: FeedbackSubmissionDoc[]) => void
+): Unsubscribe {
+  const path = `quizzes/${quizId}/feedback`;
+  const q = query(collection(db, 'quizzes', quizId, 'feedback'), orderBy('submittedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: FeedbackSubmissionDoc[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          responseId: String(data.responseId || d.id),
+          answers: (data.answers as Record<string, string | number>) || {},
+          submittedAt: toDate(data.submittedAt),
+        };
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
 }
 
 export async function checkEmailAttemptLocked(quizId: string, email: string): Promise<boolean> {

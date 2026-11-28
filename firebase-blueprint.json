@@ -35,7 +35,11 @@
         "accessCodeHash": { "type": "string", "maxLength": 128 },
         "theme": {
           "type": "object",
-          "description": "primary, background, textColor, buttonTextColor, logoUrl, bannerUrl, backgroundImageUrl, welcomeCoverUrl, cardStyle"
+          "description": "primary, background, textColor, buttonTextColor, cardColor, cardTextColor, buttonColor, accentColor, fontFamily, titleSize, bodySize, titleBold, titleItalic, bodyBold, bodyItalic, textAlign, lineSpacing, logoUrl, bannerUrl, backgroundImageUrl, backgroundArtworkUrls, welcomeCoverUrl, cardStyle"
+        },
+        "feedbackConfig": {
+          "type": "object",
+          "description": "Optional feedback toggle, heading, and intro text"
         },
         "slug": { "type": "string", "maxLength": 60 },
         "slugCustomized": { "type": "boolean" },
@@ -209,6 +213,30 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "action", "quizId", "createdAt"]
+    },
+    "FeedbackQuestion": {
+      "title": "FeedbackQuestion",
+      "description": "End-of-quiz feedback question configured by the quiz owner",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "type": { "type": "string", "enum": ["rating", "short", "long", "yesno", "choice"] },
+        "required": { "type": "boolean" },
+        "position": { "type": "number" },
+        "options": { "type": "array" }
+      },
+      "required": ["text", "type", "required", "position", "options"]
+    },
+    "FeedbackSubmission": {
+      "title": "FeedbackSubmission",
+      "description": "Student feedback submission stored separately from quiz grading responses (one per responseId)",
+      "type": "object",
+      "properties": {
+        "responseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "answers": { "type": "object" },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["responseId", "answers", "submittedAt"]
     }
   },
   "firestore": {
@@ -239,6 +267,14 @@
     "/quizzes/{quizId}/formFields/{fieldId}": {
       "schema": { "$ref": "#/entities/FormField" },
       "description": "Respondent form fields for a quiz"
+    },
+    "/quizzes/{quizId}/feedbackForm/{questionId}": {
+      "schema": { "$ref": "#/entities/FeedbackQuestion" },
+      "description": "End-of-quiz feedback questions (owner read/write; public read on published quizzes)"
+    },
+    "/quizzes/{quizId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackSubmission" },
+      "description": "Submitted student feedback (created once per responseId; owner-only read and delete)"
     },
     "/quizzes/{quizId}/attemptLocks/{lockId}": {
       "schema": { "$ref": "#/entities/AttemptLock" },

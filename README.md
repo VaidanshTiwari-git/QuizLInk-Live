@@ -59,3 +59,18 @@ npx eslint firestore.rules
 2. **Preview**: Click **Preview** in the builder to test the student flow and grading screen in preview mode without saving responses.
 3. **Publish & Share**: Click **Publish** to generate a unique shareable slug (`/q/{slug}`). Use the **Share** page to copy the link, download a high-resolution PNG QR code, or pause/close the quiz.
 4. **Analyze & Export**: Open **Responses** on any quiz to automatically grade incoming submissions, inspect score distribution and per-question accuracy charts, filter/search/sort rows, click any student for a printable detail breakdown, and export all or filtered rows to **CSV** or **Excel (.xlsx)**.
+
+---
+
+## 5. Student Quiz Anti-Screenshot & Copy Protection
+
+The student quiz page (`/q/:slug` and `/preview/:quizId`) applies client-side deterrence controls that are **not** active on the organizer dashboard or response analytics pages:
+
+- Displays a notice before starting (`"Screenshots and copying of this quiz are not allowed."`).
+- Disables right-click, text selection (outside form inputs), and dragging on the quiz page.
+- Blocks `Ctrl/Cmd+S`, `Ctrl/Cmd+P`, `Ctrl/Cmd+C`, `Ctrl/Cmd+U`, and `F12`, clears the clipboard with a warning on `PrintScreen`, and hides quiz content when printing.
+- Blurs the quiz and shows `"Quiz paused. Return to this tab to continue."` when the tab loses focus or visibility while keeping the countdown timer running.
+- Renders a faint, slowly drifting watermark displaying the student's name/email and current time.
+
+> **Important limitation:** Website and browser-level protections cannot prevent someone from taking photos with an external phone camera or using OS/hardware-level capture tools, so these measures provide deterrence only.
+

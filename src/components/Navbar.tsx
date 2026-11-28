@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutDashboard, LogOut, Moon, Sun } from 'lucide-react';
+import { LayoutDashboard, LogOut, Moon, Sun } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 
@@ -59,31 +59,16 @@ export const Navbar: React.FC = () => {
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <header className="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-        {/* Zone 1: Brand wordmark + Home link (always visible including on phones) */}
-        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+    <header className="no-print sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 shadow-xs transition-colors w-full">
+      <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-8">
+        {/* Zone 1: Clickable brand wordmark linking to home */}
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <Link
             to="/"
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-slate-100 rounded"
+            className="cursor-pointer font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-slate-100 rounded"
           >
             QuizLink
           </Link>
-
-          {(user || location.pathname !== '/') && (
-            <Link
-              to="/"
-              aria-label="Home"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-slate-100 ${
-                location.pathname === '/'
-                  ? 'text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Home</span>
-            </Link>
-          )}
         </div>
 
         {/* Zone 2: Concise navigation links */}
@@ -157,7 +142,7 @@ export const Navbar: React.FC = () => {
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-12 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-2 z-50"
+                  className="absolute right-0 top-12 w-[min(16rem,calc(100vw-2rem))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-2 z-50"
                 >
                   <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -217,9 +202,9 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={handleSignIn}
-              className="px-4 py-2 min-h-[40px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] text-xs sm:text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
             >
-              Sign in with Google
+              Sign in<span className="hidden min-[400px]:inline"> with Google</span>
             </button>
           )}
         </div>

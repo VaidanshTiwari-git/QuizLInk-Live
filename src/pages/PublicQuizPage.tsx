@@ -8,42 +8,50 @@ import {
   ChevronRight,
   Eye,
   Lock,
+  MessageSquare,
   PauseCircle,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   XCircle,
 } from 'lucide-react';
+import { PainterlyBackground } from '../components/PainterlyBackground';
 import { SafeImage } from '../components/SafeImage';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
+import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
   checkEmailAttemptLocked,
   getOwnerPreviewQuiz,
   getPublicQuizBySlug,
   gradePreviewLocally,
+  submitQuizFeedback,
   submitQuizInApp,
 } from '../firebase/quizService';
 import {
   EditableQuestion,
+  FeedbackQuestionDoc,
   FormFieldDoc,
   QuestionDoc,
   QuizDoc,
   StudentAnswerDraft,
   SubmissionResult,
 } from '../types/quiz';
+import { getVisitQuizArtworkUrl } from '../utils/artBackground';
 import { generateId, hashAccessCode, shuffleWithSeed } from '../utils/crypto';
 import {
   formatClock,
   formatDateTime,
   formatDuration,
-  getReadableTextColor,
-  isDarkBackground,
+  isSafeImageSource,
   isValidEmail,
   isValidPhone,
   normalizeImageUrl,
   parseUserAgent,
 } from '../utils/format';
+import { resolveQuizAppearance } from '../utils/quizTheme';
 
 type Stage = 'loading' | 'unavailable' | 'access_code' | 'entry' | 'quiz' | 'result';
 
@@ -120,6 +128,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const navigate = useNavigate();
   const isPreview = isPreviewRoute || searchParams.get('preview') === '1';
   const { user, loading: authLoading } = useAuth();
+  const { mode } = useTheme();
 
   const [stage, setStage] = useState<Stage>('loading');
   const [unavailableTitle, setUnavailableTitle] = useState('Quiz not available');
@@ -130,6 +139,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const [quiz, setQuiz] = useState<QuizDoc | null>(null);
   const [rawQuestions, setRawQuestions] = useState<(QuestionDoc | EditableQuestion)[]>([]);
   const [formFields, setFormFields] = useState<FormFieldDoc[]>([]);
+  const [feedbackQuestions, setFeedbackQuestions] = useState<FeedbackQuestionDoc[]>([]);
 
   // Background image load failure guard
   const [bgImgFailed, setBgImgFailed] = useState(false);
@@ -164,13 +174,176 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const submittedOnceRef = useRef(false);
   const answersRef = useRef<Record<string, StudentAnswerDraft>>(answers);
 
+  // Inline End-of-Quiz Feedback State
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackAnswers, setFeedbackAnswers] = useState<Record<string, string | number>>({});
+  const [feedbackErrors, setFeedbackErrors] = useState<Record<string, string>>({});
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [feedbackSubmitError, setFeedbackSubmitError] = useState<string | null>(null);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+
+  // Anti-screenshot & focus blur deterrence (Student quiz page only)
+  const [isQuizBlurred, setIsQuizBlurred] = useState(false);
+  const [protectionWarning, setProtectionWarning] = useState<string | null>(null);
+  const [watermarkTime, setWatermarkTime] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  );
+  const warningTimerRef = useRef<number | null>(null);
+
+  const showProtectionWarning = useCallback((msg: string) => {
+    setProtectionWarning(msg);
+    if (warningTimerRef.current !== null) {
+      window.clearTimeout(warningTimerRef.current);
+    }
+    warningTimerRef.current = window.setTimeout(() => {
+      setProtectionWarning(null);
+    }, 6000);
+  }, []);
+
+  const artworkPool = useMemo(() => {
+    if (!quiz) return [];
+    const customList = (quiz.theme.backgroundArtworkUrls || [])
+      .map((u) => normalizeImageUrl(u))
+      .filter((u) => u && isSafeImageSource(u));
+    if (customList.length > 0) return customList;
+    const single = normalizeImageUrl(quiz.theme.backgroundImageUrl || '');
+    return single && isSafeImageSource(single) ? [single] : [];
+  }, [quiz]);
+
+  const selectedArtworkUrl = useMemo(() => {
+    if (!quiz || artworkPool.length === 0) return '';
+    return getVisitQuizArtworkUrl(quiz.id, artworkPool);
+  }, [quiz, artworkPool]);
+
+  const studentWatermarkIdentity = useMemo(() => {
+    const nameVal = (respondentDetails.full_name || '').trim();
+    const emailField = formFields.find((f) => f.type === 'email' || f.key === 'email');
+    const emailVal = (
+      (emailField ? respondentDetails[emailField.key] : respondentDetails.email) || ''
+    ).trim();
+    if (nameVal && emailVal) return `${nameVal} (${emailVal})`;
+    if (nameVal) return nameVal;
+    if (emailVal) return emailVal;
+    const firstNonEmpty = formFields
+      .map((f) => (respondentDetails[f.key] || '').trim())
+      .find(Boolean);
+    return firstNonEmpty || 'Student';
+  }, [respondentDetails, formFields]);
+
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
 
   useEffect(() => {
     setBgImgFailed(false);
-  }, [quiz?.theme.backgroundImageUrl]);
+  }, [selectedArtworkUrl]);
+
+  // Deter right-click, copy, drag, DevTools/save/print shortcuts, and PrintScreen on student quiz page
+  useEffect(() => {
+    const preventContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    const preventDragStart = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    const preventCopyCut = (e: ClipboardEvent) => {
+      e.preventDefault();
+      showProtectionWarning('Copying quiz content is not allowed.');
+    };
+    const handlePrintScreen = (e: KeyboardEvent) => {
+      if (e.key === 'PrintScreen') {
+        e.preventDefault();
+        e.stopPropagation();
+        navigator.clipboard?.writeText('').catch(() => undefined);
+        showProtectionWarning('Screenshots and copying of this quiz are not allowed.');
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'PrintScreen') {
+        handlePrintScreen(e);
+        return;
+      }
+      if (e.key === 'F12') {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 's' || lower === 'p' || lower === 'c' || lower === 'u') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (lower === 'c') {
+            showProtectionWarning('Copying quiz content is not allowed.');
+          }
+        }
+      }
+    };
+
+    document.addEventListener('contextmenu', preventContextMenu);
+    document.addEventListener('dragstart', preventDragStart);
+    document.addEventListener('copy', preventCopyCut);
+    document.addEventListener('cut', preventCopyCut);
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handlePrintScreen, true);
+
+    return () => {
+      document.removeEventListener('contextmenu', preventContextMenu);
+      document.removeEventListener('dragstart', preventDragStart);
+      document.removeEventListener('copy', preventCopyCut);
+      document.removeEventListener('cut', preventCopyCut);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handlePrintScreen, true);
+      if (warningTimerRef.current !== null) {
+        window.clearTimeout(warningTimerRef.current);
+      }
+    };
+  }, [showProtectionWarning]);
+
+  // Blur active quiz whenever window loses focus or tab becomes hidden (timer continues running)
+  useEffect(() => {
+    if (stage !== 'quiz') {
+      setIsQuizBlurred(false);
+      return;
+    }
+
+    const syncBlurState = () => {
+      if (document.hidden || !document.hasFocus()) {
+        setIsQuizBlurred(true);
+      } else {
+        setIsQuizBlurred(false);
+      }
+    };
+
+    const handleBlur = () => setIsQuizBlurred(true);
+    const handleFocus = () => {
+      if (!document.hidden) setIsQuizBlurred(false);
+    };
+
+    syncBlurState();
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', syncBlurState);
+
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', syncBlurState);
+    };
+  }, [stage]);
+
+  // Keep watermark clock current during quiz taking
+  useEffect(() => {
+    if (stage !== 'quiz') return;
+    const updateClock = () => {
+      setWatermarkTime(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+    };
+    updateClock();
+    const timer = window.setInterval(updateClock, 10000);
+    return () => window.clearInterval(timer);
+  }, [stage]);
 
   // Load quiz data
   useEffect(() => {
@@ -183,6 +356,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
           quiz: QuizDoc;
           questions: (QuestionDoc | EditableQuestion)[];
           formFields: FormFieldDoc[];
+          feedbackQuestions?: FeedbackQuestionDoc[];
           redirectToSlug?: string;
         } | null = null;
 
@@ -216,6 +390,9 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         setQuiz(q);
         setRawQuestions(loaded.questions);
         setFormFields(loaded.formFields);
+        setFeedbackQuestions(
+          [...(loaded.feedbackQuestions || [])].sort((a, b) => a.position - b.position)
+        );
 
         if (!isPreview) {
           if (q.status === 'paused') {
@@ -590,9 +767,62 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     }));
   };
 
+  useEffect(() => {
+    if (!quiz || !result?.responseId || result.isPreview) return;
+    if (sessionStorage.getItem(`quizlink_feedback_submitted_${quiz.id}_${result.responseId}`) === '1') {
+      setFeedbackSubmitted(true);
+    }
+  }, [quiz, result]);
+
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quiz || !result || submittingFeedback || feedbackSubmitted) return;
+
+    const errs: Record<string, string> = {};
+    for (const fq of feedbackQuestions) {
+      if (!fq.required) continue;
+      const val = feedbackAnswers[fq.id];
+      if (
+        val === undefined ||
+        val === null ||
+        (typeof val === 'string' && !val.trim()) ||
+        (typeof val === 'number' && val <= 0)
+      ) {
+        errs[fq.id] = 'This question is required.';
+      }
+    }
+    setFeedbackErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    setSubmittingFeedback(true);
+    setFeedbackSubmitError(null);
+    try {
+      if (!isPreview && !result.isPreview) {
+        await submitQuizFeedback({
+          quizId: quiz.id,
+          responseId: result.responseId,
+          answers: feedbackAnswers,
+        });
+        sessionStorage.setItem(
+          `quizlink_feedback_submitted_${quiz.id}_${result.responseId}`,
+          '1'
+        );
+      }
+      setFeedbackSubmitted(true);
+      setFeedbackOpen(false);
+    } catch (err) {
+      setFeedbackSubmitError(
+        err instanceof Error ? err.message : 'Unable to submit feedback right now.'
+      );
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
   if (stage === 'loading') {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen relative flex items-center justify-center px-4">
+        <PainterlyBackground />
         <FullPageSpinner label="Loading quiz..." />
       </div>
     );
@@ -600,20 +830,25 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
 
   if (stage === 'unavailable' || !quiz) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
+      <div className="min-h-screen relative flex items-center justify-center p-4 sm:p-6">
+        <PainterlyBackground />
+        <div className="w-full max-w-full sm:max-w-md bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-lg">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center mx-auto">
             {unavailableTitle.toLowerCase().includes('paused') ? (
               <PauseCircle className="w-6 h-6 text-amber-600" />
             ) : (
-              <AlertCircle className="w-6 h-6 text-slate-600" />
+              <AlertCircle className="w-6 h-6 text-slate-600 dark:text-slate-300" />
             )}
           </div>
-          <h1 className="font-display text-xl font-bold text-slate-900">{unavailableTitle}</h1>
-          <p className="text-sm text-slate-600 leading-relaxed">{unavailableMsg}</p>
+          <h1 className="font-display heading-fluid font-bold text-slate-900 dark:text-white wrap-anywhere">
+            {unavailableTitle}
+          </h1>
+          <p className="text-base sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed wrap-anywhere">
+            {unavailableMsg}
+          </p>
           <Link
             to="/"
-            className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+            className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-medium text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
           >
             Go to QuizLink
           </Link>
@@ -622,65 +857,103 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     );
   }
 
-  const primaryColor = quiz.theme.primary || '#1E293B';
-  const primaryTextColor = quiz.theme.buttonTextColor || getReadableTextColor(primaryColor);
-  const bgColor = quiz.theme.background || '#F8FAFC';
-  const normalizedBgImg = normalizeImageUrl(quiz.theme.backgroundImageUrl || '');
-  const hasBgImg = Boolean(normalizedBgImg && !bgImgFailed);
-
-  const textColor =
-    quiz.theme.textColor || (isDarkBackground(bgColor) || hasBgImg ? '#F8FAFC' : '#0F172A');
-  const isLightText = !isDarkBackground(textColor);
-  const cardStyle = quiz.theme.cardStyle || 'solid';
-
-  const cardSurfaceClass =
-    cardStyle === 'glass'
-      ? isLightText
-        ? 'bg-slate-900/75 backdrop-blur-md border-white/20 shadow-xl'
-        : 'bg-white/85 backdrop-blur-md border-white/60 shadow-xl'
-      : cardStyle === 'minimal'
-      ? isLightText
-        ? 'bg-slate-900/35 border-white/15'
-        : hasBgImg
-        ? 'bg-white/95 border-slate-200/80 shadow-md'
-        : 'bg-transparent border-slate-300/60'
-      : isLightText
-      ? 'bg-slate-900 border-slate-800 shadow-lg'
-      : 'bg-white border-slate-200 shadow-sm';
-
-  const optionIdleClass = isLightText
-    ? 'bg-slate-800/80 border-slate-700 text-white hover:border-slate-500'
-    : 'bg-white border-slate-300 text-slate-900 hover:border-slate-500';
-
-  const dividerClass = isLightText ? 'border-white/15' : 'border-slate-200/80';
+  const hasBgImg = Boolean(selectedArtworkUrl && !bgImgFailed);
+  const appearance = resolveQuizAppearance(quiz.theme, mode === 'dark');
+  const {
+    cardSurfaceClass,
+    cardSurfaceStyle,
+    textColor,
+    isLightText,
+    buttonColor,
+    buttonTextColor,
+    accentColor,
+    pageBackgroundColor,
+    fontFamilyCss,
+    titleStyle,
+    bodyStyle,
+    optionIdleClass,
+    optionIdleStyle,
+    dividerStyle,
+  } = appearance;
 
   return (
     <div
-      className="min-h-screen relative flex flex-col transition-colors"
-      style={{ backgroundColor: bgColor }}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className="min-h-screen relative flex flex-col transition-colors quiz-protected-surface quiz-no-print"
+      style={{ fontFamily: fontFamilyCss }}
     >
-      {/* Optional Background Image + Dark Readability Scrim */}
-      {hasBgImg && (
-        <>
-          <img
-            src={normalizedBgImg}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            onError={() => setBgImgFailed(true)}
-            className="fixed inset-0 w-full h-full object-cover pointer-events-none select-none"
-          />
+      <PainterlyBackground
+        artworkUrl={hasBgImg ? selectedArtworkUrl : ''}
+        onArtworkError={() => setBgImgFailed(true)}
+        useDarkOverlay={isLightText}
+        customBackgroundColor={hasBgImg ? undefined : pageBackgroundColor}
+      />
+
+      {/* Moving faint watermark during active quiz taking */}
+      {stage === 'quiz' && !isQuizBlurred && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-30 pointer-events-none select-none overflow-hidden"
+        >
           <div
-            className="fixed inset-0 bg-slate-950/60 pointer-events-none"
-            aria-hidden="true"
-          />
-        </>
+            className={`quiz-watermark-drift absolute -inset-24 grid grid-cols-2 sm:grid-cols-3 gap-12 place-items-center ${
+              isLightText ? 'text-white/[0.085]' : 'text-slate-900/[0.075]'
+            }`}
+          >
+            {Array.from({ length: 12 }).map((_, i) => (
+              <span
+                key={i}
+                className="font-mono text-xs sm:text-sm font-semibold whitespace-nowrap -rotate-24 tracking-wide"
+              >
+                {studentWatermarkIdentity} · {watermarkTime}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Protection warning banner (PrintScreen / Copy attempt) */}
+      {protectionWarning && (
+        <div
+          role="alert"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] bg-amber-950/95 text-amber-50 border border-amber-500/40 rounded-xl px-4 py-3 shadow-xl flex items-center gap-2.5 text-xs font-medium backdrop-blur-md wrap-anywhere"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
+          <span className="flex-1">{protectionWarning}</span>
+        </div>
+      )}
+
+      {/* Focus / tab-hidden blur overlay */}
+      {stage === 'quiz' && isQuizBlurred && (
+        <div
+          onClick={() => {
+            if (!document.hidden && document.hasFocus()) {
+              setIsQuizBlurred(false);
+            }
+          }}
+          className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-slate-950/45 backdrop-blur-md"
+          role="alert"
+        >
+          <div className="max-w-sm w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-white/70 dark:border-slate-700 rounded-2xl p-6 sm:p-7 text-center space-y-3 shadow-2xl">
+            <div className="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+              <PauseCircle className="w-6 h-6" />
+            </div>
+            <p className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Quiz paused. Return to this tab to continue.
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Your countdown timer continues running. Click anywhere on the quiz window once
+              focused to resume.
+            </p>
+          </div>
+        </div>
       )}
 
       {isPreview && (
-        <div className="relative z-20 bg-slate-900 text-white px-4 py-2.5 text-xs flex items-center justify-between gap-4">
+        <div className="relative z-20 bg-slate-900/95 backdrop-blur-md text-white px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 font-medium">
-            <Eye className="w-4 h-4" />
+            <Eye className="w-4 h-4 shrink-0" />
             Preview Mode — Responses are not saved
           </span>
           <Link to={`/quiz/${quiz.id}/edit`} className="underline hover:text-slate-200">
@@ -689,12 +962,16 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         </div>
       )}
 
-      <main className="relative z-10 flex-1 max-w-2xl w-full mx-auto px-4 py-6 sm:py-10 space-y-5">
+      <main
+        className={`relative z-10 flex-1 w-full max-w-full sm:max-w-2xl mx-auto px-4 py-5 sm:py-10 space-y-5 transition-all duration-200 ${
+          stage === 'quiz' && isQuizBlurred ? 'blur-xl pointer-events-none select-none' : ''
+        }`}
+      >
         {/* Quiz Brand Header (Banner + Logo) */}
         {(quiz.theme.bannerUrl || quiz.theme.logoUrl) && stage !== 'result' && (
           <div
             className={`rounded-2xl border overflow-hidden ${cardSurfaceClass}`}
-            style={{ color: textColor }}
+            style={cardSurfaceStyle}
           >
             {quiz.theme.bannerUrl && (
               <SafeImage
@@ -710,7 +987,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   alt={`${quiz.title} logo`}
                   className="w-12 h-12 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
                 />
-                <span className="font-display font-bold text-lg truncate">{quiz.title}</span>
+                <span className="font-bold text-lg truncate min-w-0">{quiz.title}</span>
               </div>
             )}
           </div>
@@ -720,18 +997,20 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         {stage === 'access_code' && (
           <form
             onSubmit={handleVerifyAccessCode}
-            className={`rounded-2xl border p-6 sm:p-8 space-y-5 ${cardSurfaceClass}`}
-            style={{ color: textColor }}
+            className={`rounded-2xl border p-5 sm:p-8 space-y-5 ${cardSurfaceClass}`}
+            style={cardSurfaceStyle}
           >
             <div className="flex items-center gap-3">
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                style={{ backgroundColor: buttonColor, color: buttonTextColor }}
               >
                 <Lock className="w-5 h-5" />
               </div>
-              <div>
-                <h1 className="font-display text-xl font-bold">{quiz.title}</h1>
+              <div className="min-w-0 flex-1">
+                <h1 className="wrap-anywhere" style={titleStyle}>
+                  {quiz.title}
+                </h1>
                 <p className="text-xs opacity-75">Access code required to continue</p>
               </div>
             </div>
@@ -754,7 +1033,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             {accessCodeError && (
               <p
                 role="alert"
-                className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5"
+                className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 wrap-anywhere"
               >
                 {accessCodeError}
               </p>
@@ -763,7 +1042,11 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             <button
               type="submit"
               className="w-full py-3.5 min-h-[48px] rounded-xl text-sm font-semibold transition-transform active:scale-[0.99] hover:opacity-95"
-              style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+              style={{
+                backgroundColor: buttonColor,
+                color: buttonTextColor,
+                fontFamily: fontFamilyCss,
+              }}
             >
               Continue
             </button>
@@ -778,10 +1061,10 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             transition={{ duration: 0.25 }}
             onSubmit={handleStartQuiz}
             noValidate
-            className={`rounded-2xl border p-6 sm:p-8 space-y-6 ${cardSurfaceClass}`}
-            style={{ color: textColor }}
+            className={`rounded-2xl border p-5 sm:p-8 space-y-6 ${cardSurfaceClass}`}
+            style={cardSurfaceStyle}
           >
-            <div className={`space-y-3 border-b pb-5 ${dividerClass}`}>
+            <div className="space-y-3 border-b pb-5" style={dividerStyle}>
               {quiz.theme.welcomeCoverUrl && (
                 <SafeImage
                   src={quiz.theme.welcomeCoverUrl}
@@ -789,14 +1072,18 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   className="w-full max-h-56 object-cover rounded-xl mb-1"
                 />
               )}
-              <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight">
+              <h1 className="wrap-anywhere" style={titleStyle}>
                 {quiz.title}
               </h1>
               {quiz.description && (
-                <p className="text-sm leading-relaxed opacity-85">{quiz.description}</p>
+                <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
+                  {quiz.description}
+                </p>
               )}
               {quiz.welcomeMessage && (
-                <p className="text-sm leading-relaxed opacity-85">{quiz.welcomeMessage}</p>
+                <p className="opacity-90 wrap-anywhere" style={bodyStyle}>
+                  {quiz.welcomeMessage}
+                </p>
               )}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pt-2 opacity-75">
                 <span className="tabular-nums font-medium">{questions.length} questions</span>
@@ -834,7 +1121,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                         onChange={(e) =>
                           setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
+                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
                       >
                         <option value="">Select {field.label}...</option>
                         {field.options.map((opt) => (
@@ -850,7 +1137,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                         onChange={(e) =>
                           setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
+                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
                       >
                         <option value="">Select...</option>
                         <option value="Yes">Yes</option>
@@ -872,12 +1159,12 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                         onChange={(e) =>
                           setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
                       />
                     )}
 
                     {err && (
-                      <p role="alert" className="text-xs font-medium text-red-500">
+                      <p role="alert" className="text-xs font-medium text-red-500 wrap-anywhere">
                         {err}
                       </p>
                     )}
@@ -887,15 +1174,18 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             </div>
 
             {/* Privacy Notice & Consent */}
-            <div className="rounded-xl bg-slate-100/95 text-slate-800 p-4 space-y-3 text-xs leading-relaxed">
+            <div className="rounded-xl bg-white/85 border border-slate-200/80 text-slate-800 p-4 space-y-3 text-xs leading-relaxed shadow-xs text-left">
               <div className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-slate-900">Privacy Notice</p>
+                  <p className="font-semibold text-slate-900">Privacy &amp; Quiz Rules</p>
                   <p className="mt-0.5">
                     The details entered above and your quiz answers are collected and visible only to
                     the quiz organizer. Once you press Next on a question, your answer is locked and
                     cannot be changed.
+                  </p>
+                  <p className="mt-1.5 font-semibold text-slate-900">
+                    Screenshots and copying of this quiz are not allowed.
                   </p>
                 </div>
               </div>
@@ -915,8 +1205,12 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             <button
               type="submit"
               disabled={!consentChecked || questions.length === 0}
-              className="w-full py-3.5 min-h-[50px] rounded-xl text-base font-semibold disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-[0.99] hover:opacity-95"
-              style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+              className="w-full py-3.5 min-h-[50px] rounded-xl text-base font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-[0.99] hover:opacity-95"
+              style={{
+                backgroundColor: buttonColor,
+                color: buttonTextColor,
+                fontFamily: fontFamilyCss,
+              }}
             >
               Start Quiz
             </button>
@@ -929,9 +1223,9 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             {/* Progress & Countdown Ring Header */}
             <div
               className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${cardSurfaceClass}`}
-              style={{ color: textColor }}
+              style={cardSurfaceStyle}
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
                     Progress
@@ -956,7 +1250,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   initial={false}
                   animate={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
                   transition={{ duration: 0.35, ease: 'easeOut' }}
-                  style={{ backgroundColor: primaryColor }}
+                  style={{ backgroundColor: accentColor }}
                 />
               </div>
             </div>
@@ -969,10 +1263,10 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.22, ease: 'easeOut' }}
-                className={`rounded-2xl border p-6 sm:p-8 space-y-5 ${cardSurfaceClass}`}
-                style={{ color: textColor }}
+                className={`rounded-2xl border p-5 sm:p-8 space-y-5 ${cardSurfaceClass}`}
+                style={cardSurfaceStyle}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium opacity-75">
                     {currentQuestion.type === 'multiple'
                       ? 'Select all that apply'
@@ -980,7 +1274,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                       ? 'Short text answer'
                       : 'Select one option'}
                   </span>
-                  <div className="flex items-center gap-3 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-3 tabular-nums">
                     {questionRemainingSeconds !== null && (
                       <span
                         className={`font-mono font-semibold ${
@@ -1007,7 +1301,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   />
                 )}
 
-                <h2 className="font-display text-lg sm:text-xl font-semibold leading-snug">
+                <h2 className="wrap-anywhere" style={bodyStyle}>
                   {currentQuestion.text}
                 </h2>
 
@@ -1031,13 +1325,17 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                           type="button"
                           onClick={() => handleSelectOption(currentQuestion, opt.id)}
                           aria-pressed={selected}
-                          className={`w-full text-left px-4 py-4 min-h-[56px] rounded-xl border text-sm sm:text-base font-medium flex items-center gap-3.5 transition-all active:scale-[0.995] ${
+                          className={`w-full text-left px-4 py-4 min-h-[56px] rounded-xl border font-medium flex items-center gap-3.5 transition-all active:scale-[0.995] ${
                             selected ? 'border-transparent shadow-sm' : optionIdleClass
                           }`}
                           style={
                             selected
-                              ? { backgroundColor: primaryColor, color: primaryTextColor }
-                              : undefined
+                              ? {
+                                  ...optionIdleStyle,
+                                  backgroundColor: buttonColor,
+                                  color: buttonTextColor,
+                                }
+                              : optionIdleStyle
                           }
                         >
                           <span
@@ -1049,7 +1347,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                           >
                             {selected && <CheckCircle2 className="w-4 h-4" />}
                           </span>
-                          <span className="flex-1 leading-snug">{opt.text}</span>
+                          <span className="flex-1 wrap-anywhere">{opt.text}</span>
                         </button>
                       );
                     })}
@@ -1059,19 +1357,26 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 {submitError && (
                   <div
                     role="alert"
-                    className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-4"
+                    className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-4 wrap-anywhere"
                   >
                     {submitError}
                   </div>
                 )}
 
-                <div className={`pt-4 border-t flex items-center justify-end gap-3 ${dividerClass}`}>
+                <div
+                  className="pt-4 border-t flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3"
+                  style={dividerStyle}
+                >
                   {currentIdx < questions.length - 1 ? (
                     <button
                       type="button"
                       onClick={handleAdvanceForward}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm sm:text-base font-semibold rounded-xl transition-transform active:scale-[0.99] hover:opacity-95"
-                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                      style={{
+                        backgroundColor: buttonColor,
+                        color: buttonTextColor,
+                        fontFamily: fontFamilyCss,
+                      }}
                     >
                       Next
                       <ChevronRight className="w-4 h-4" />
@@ -1082,7 +1387,11 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                       onClick={handleAdvanceForward}
                       disabled={submitting}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm sm:text-base font-semibold rounded-xl disabled:opacity-60 transition-transform active:scale-[0.99] hover:opacity-95"
-                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                      style={{
+                        backgroundColor: buttonColor,
+                        color: buttonTextColor,
+                        fontFamily: fontFamilyCss,
+                      }}
                     >
                       {submitting ? <InlineSpinner /> : <Send className="w-4 h-4" />}
                       {submitting ? 'Submitting...' : 'Submit Quiz'}
@@ -1100,12 +1409,15 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             initial={{ opacity: 0, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.35, ease: 'easeOut' }}
-            className={`rounded-2xl border p-6 sm:p-8 space-y-6 relative overflow-hidden ${cardSurfaceClass}`}
-            style={{ color: textColor }}
+            className={`rounded-2xl border p-5 sm:p-8 space-y-6 relative overflow-hidden ${cardSurfaceClass}`}
+            style={cardSurfaceStyle}
           >
             {/* Celebration Particles for Passing */}
             {result.showScoreImmediately && result.passed && (
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-28 overflow-hidden" aria-hidden="true">
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-28 overflow-hidden"
+                aria-hidden="true"
+              >
                 {[12, 24, 38, 50, 64, 76, 88].map((leftPct, i) => (
                   <motion.span
                     key={leftPct}
@@ -1124,7 +1436,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                     className="absolute w-2.5 h-2.5 rounded-full"
                     style={{
                       left: `${leftPct}%`,
-                      backgroundColor: i % 2 === 0 ? primaryColor : '#10B981',
+                      backgroundColor: i % 2 === 0 ? accentColor : '#10B981',
                     }}
                   />
                 ))}
@@ -1137,7 +1449,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ type: 'spring', stiffness: 260, damping: 18 }}
                 className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto shadow-sm"
-                style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                style={{ backgroundColor: buttonColor, color: buttonTextColor }}
               >
                 {result.showScoreImmediately && result.passed ? (
                   <Award className="w-7 h-7" />
@@ -1153,16 +1465,19 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 </div>
               )}
 
-              <h1 className="font-display text-2xl sm:text-3xl font-bold">
+              <h1 className="wrap-anywhere" style={{ ...titleStyle, textAlign: 'center' }}>
                 {result.thankYouMessage}
               </h1>
               {result.resultMessage && (
-                <p className="text-sm leading-relaxed opacity-85 max-w-md mx-auto">
+                <p
+                  className="opacity-90 max-w-md mx-auto wrap-anywhere"
+                  style={{ ...bodyStyle, textAlign: 'center' }}
+                >
                   {result.resultMessage}
                 </p>
               )}
               {result.pendingGrading && (
-                <p className="text-xs leading-relaxed opacity-75 max-w-md mx-auto pt-1">
+                <p className="text-xs leading-relaxed opacity-75 max-w-md mx-auto pt-1 wrap-anywhere">
                   Your submission has been recorded and will be graded by the organizer.
                 </p>
               )}
@@ -1173,7 +1488,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.12 }}
-                className="bg-slate-50 text-slate-900 border border-slate-200 rounded-xl p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center"
+                className="bg-slate-50 text-slate-900 border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 sm:gap-4 text-center"
               >
                 <div>
                   <p className="text-xs text-slate-500">Score</p>
@@ -1204,8 +1519,266 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
               </motion.div>
             )}
 
+            {/* End-of-Quiz Inline Feedback Section (Section F) */}
+            {quiz.feedbackConfig?.enabled && feedbackQuestions.length > 0 && (
+              <div className="pt-4 border-t space-y-4" style={dividerStyle}>
+                {feedbackSubmitted ? (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 p-4 flex items-center gap-3 text-left">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold">Thank you for your feedback!</p>
+                      <p className="text-xs text-emerald-800">
+                        Your feedback has been recorded for the organizer.
+                      </p>
+                    </div>
+                  </div>
+                ) : !feedbackOpen ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5 text-left">
+                      <p className="text-sm font-semibold">
+                        {quiz.feedbackConfig.heading || 'Share your feedback'}
+                      </p>
+                      {quiz.feedbackConfig.intro && (
+                        <p className="text-xs opacity-80 wrap-anywhere">
+                          {quiz.feedbackConfig.intro}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFeedbackOpen(true)}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-transform active:scale-[0.99] hover:opacity-95 shrink-0"
+                      style={{
+                        backgroundColor: buttonColor,
+                        color: buttonTextColor,
+                        fontFamily: fontFamilyCss,
+                      }}
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      Share your feedback
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitFeedback} noValidate className="space-y-5 text-left">
+                    <div className="space-y-1">
+                      <h2 className="text-lg font-bold wrap-anywhere">
+                        {quiz.feedbackConfig.heading || 'Share your feedback'}
+                      </h2>
+                      {quiz.feedbackConfig.intro && (
+                        <p className="opacity-85 wrap-anywhere" style={bodyStyle}>
+                          {quiz.feedbackConfig.intro}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-4">
+                      {feedbackQuestions.map((fq, idx) => {
+                        const ansVal = feedbackAnswers[fq.id];
+                        const err = feedbackErrors[fq.id];
+                        return (
+                          <div key={fq.id} className="space-y-2">
+                            <label className="block font-medium wrap-anywhere" style={bodyStyle}>
+                              {idx + 1}. {fq.text}
+                              {fq.required && (
+                                <span className="text-red-500 ml-1" aria-hidden="true">
+                                  *
+                                </span>
+                              )}
+                            </label>
+
+                            {fq.type === 'rating' && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {[1, 2, 3, 4, 5].map((starVal) => {
+                                  const currentRating = Number(ansVal || 0);
+                                  const filled = starVal <= currentRating;
+                                  return (
+                                    <button
+                                      key={starVal}
+                                      type="button"
+                                      onClick={() =>
+                                        setFeedbackAnswers((prev) => ({
+                                          ...prev,
+                                          [fq.id]: starVal,
+                                        }))
+                                      }
+                                      aria-label={`Rate ${starVal} out of 5 stars`}
+                                      aria-pressed={currentRating === starVal}
+                                      className={`w-11 h-11 rounded-xl border flex items-center justify-center transition-colors ${
+                                        filled
+                                          ? 'border-transparent shadow-xs'
+                                          : optionIdleClass
+                                      }`}
+                                      style={
+                                        filled
+                                          ? {
+                                              backgroundColor: accentColor,
+                                              color: '#FFFFFF',
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      <Star
+                                        className={`w-5 h-5 ${filled ? 'fill-current' : ''}`}
+                                      />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {fq.type === 'short' && (
+                              <input
+                                type="text"
+                                value={String(ansVal || '')}
+                                onChange={(e) =>
+                                  setFeedbackAnswers((prev) => ({
+                                    ...prev,
+                                    [fq.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Write a short response..."
+                                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                              />
+                            )}
+
+                            {fq.type === 'long' && (
+                              <textarea
+                                rows={3}
+                                value={String(ansVal || '')}
+                                onChange={(e) =>
+                                  setFeedbackAnswers((prev) => ({
+                                    ...prev,
+                                    [fq.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Write your feedback..."
+                                className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                              />
+                            )}
+
+                            {fq.type === 'yesno' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {['Yes', 'No'].map((yn) => {
+                                  const selected = ansVal === yn;
+                                  return (
+                                    <button
+                                      key={yn}
+                                      type="button"
+                                      onClick={() =>
+                                        setFeedbackAnswers((prev) => ({
+                                          ...prev,
+                                          [fq.id]: yn,
+                                        }))
+                                      }
+                                      aria-pressed={selected}
+                                      className={`w-full px-4 py-3 min-h-[44px] rounded-xl border text-sm font-medium transition-colors ${
+                                        selected ? 'border-transparent shadow-xs' : optionIdleClass
+                                      }`}
+                                      style={
+                                        selected
+                                          ? {
+                                              backgroundColor: buttonColor,
+                                              color: buttonTextColor,
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      {yn}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {fq.type === 'choice' && (
+                              <div className="space-y-2">
+                                {fq.options.map((opt) => {
+                                  const selected = ansVal === opt;
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() =>
+                                        setFeedbackAnswers((prev) => ({
+                                          ...prev,
+                                          [fq.id]: opt,
+                                        }))
+                                      }
+                                      aria-pressed={selected}
+                                      className={`w-full text-left px-4 py-3 min-h-[46px] rounded-xl border text-sm font-medium flex items-center gap-3 transition-colors ${
+                                        selected ? 'border-transparent shadow-xs' : optionIdleClass
+                                      }`}
+                                      style={
+                                        selected
+                                          ? {
+                                              backgroundColor: buttonColor,
+                                              color: buttonTextColor,
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                          selected ? 'border-current bg-white/20' : 'border-slate-400'
+                                        }`}
+                                      >
+                                        {selected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                                      </span>
+                                      <span className="flex-1 wrap-anywhere">{opt}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {err && (
+                              <p role="alert" className="text-xs font-medium text-red-500">
+                                {err}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {feedbackSubmitError && (
+                      <div
+                        role="alert"
+                        className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3.5 wrap-anywhere"
+                      >
+                        {feedbackSubmitError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setFeedbackOpen(false)}
+                        className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-300 bg-white/90 text-slate-800 text-sm font-medium hover:bg-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingFeedback}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold disabled:opacity-60 hover:opacity-95"
+                        style={{
+                          backgroundColor: buttonColor,
+                          color: buttonTextColor,
+                          fontFamily: fontFamilyCss,
+                        }}
+                      >
+                        {submittingFeedback ? <InlineSpinner /> : <Send className="w-4 h-4" />}
+                        {submittingFeedback ? 'Sending...' : 'Submit Feedback'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
             {result.showAnswersAfterSubmit && result.answerReview && (
-              <div className={`space-y-3 pt-4 border-t ${dividerClass}`}>
+              <div className="space-y-3 pt-4 border-t text-left" style={dividerStyle}>
                 <h2 className="text-sm font-semibold">Answer Review</h2>
                 <div className="space-y-3">
                   {result.answerReview.map((item, idx) => (
@@ -1214,7 +1787,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                       className="bg-white text-slate-900 border border-slate-200 rounded-xl p-4 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-sm font-medium">
+                        <p className="text-sm font-medium wrap-anywhere">
                           <span className="font-mono text-xs text-slate-500 mr-1.5">
                             Q{idx + 1}.
                           </span>
@@ -1232,7 +1805,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs space-y-1 text-slate-600">
+                      <div className="text-xs space-y-1 text-slate-600 wrap-anywhere">
                         <p>
                           Your answer:{' '}
                           <span className="font-medium text-slate-900">{item.userAnswerText}</span>

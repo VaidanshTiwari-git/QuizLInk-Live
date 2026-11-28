@@ -30,32 +30,45 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+const inFlightProfileSyncs = new Map<string, Promise<void>>();
+
 async function syncUserProfile(user: User): Promise<void> {
   if (!db) return;
-  const userRef = doc(db, 'users', user.uid);
-  const path = `users/${user.uid}`;
-  try {
-    const existing = await getDoc(userRef);
-    if (!existing.exists()) {
+  const existingSync = inFlightProfileSyncs.get(user.uid);
+  if (existingSync) {
+    return existingSync;
+  }
+
+  const syncPromise = (async () => {
+    const userRef = doc(db, 'users', user.uid);
+    const path = `users/${user.uid}`;
+    let existing;
+    try {
+      existing = await getDoc(userRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+
+    if (existing.exists()) {
+      return;
+    }
+
+    try {
       await setDoc(userRef, {
         uid: user.uid,
         name: (user.displayName || user.email?.split('@')[0] || 'Organizer').slice(0, 120),
         email: (user.email || '').slice(0, 254),
         createdAt: serverTimestamp(),
       });
-    } else {
-      await setDoc(
-        userRef,
-        {
-          name: (user.displayName || existing.data().name || 'Organizer').slice(0, 120),
-          email: (user.email || existing.data().email || '').slice(0, 254),
-        },
-        { merge: true }
-      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  })().finally(() => {
+    inFlightProfileSyncs.delete(user.uid);
+  });
+
+  inFlightProfileSyncs.set(user.uid, syncPromise);
+  return syncPromise;
 }
 
 function getMissingConfigMessage(): string {
@@ -98,9 +111,6 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user) {
-        await syncUserProfile(cred.user);
-      }
       return cred.user;
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;

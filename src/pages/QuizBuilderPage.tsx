@@ -2,24 +2,34 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
+  Bold,
   Check,
   Copy,
   Eye,
+  Italic,
+  MessageSquare,
   Plus,
   Rocket,
   Save,
   Share2,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { ImageFieldControl } from '../components/ImageFieldControl';
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
+import { PainterlyBackground } from '../components/PainterlyBackground';
 import { SafeImage } from '../components/SafeImage';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
+import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
+  DEFAULT_FEEDBACK_CONFIG,
   DEFAULT_THEME,
   getQuizBuilderData,
   publishQuiz,
@@ -27,25 +37,38 @@ import {
 } from '../firebase/quizService';
 import {
   EditableQuestion,
+  FeedbackConfig,
+  FeedbackQuestionDoc,
+  FeedbackQuestionType,
   FormFieldDoc,
   FormFieldType,
   QuestionType,
   QuizCardStyle,
   QuizDoc,
+  QuizFontFamily,
+  QuizTextAlign,
   QuizTheme,
 } from '../types/quiz';
+import { getVisitArtPalette } from '../utils/artBackground';
 import { generateId, hashAccessCode } from '../utils/crypto';
 import {
   fromDateTimeLocalValue,
-  getReadableTextColor,
   isDarkBackground,
   isSafeImageSource,
   normalizeImageUrl,
   toDateTimeLocalValue,
 } from '../utils/format';
+import { FONT_FAMILY_OPTIONS, resolveQuizAppearance } from '../utils/quizTheme';
 
-type BuilderTab = 'details' | 'questions' | 'formFields' | 'settings' | 'theme';
-const VALID_TABS: BuilderTab[] = ['details', 'questions', 'formFields', 'settings', 'theme'];
+type BuilderTab = 'details' | 'questions' | 'formFields' | 'settings' | 'theme' | 'feedback';
+const VALID_TABS: BuilderTab[] = [
+  'details',
+  'questions',
+  'formFields',
+  'settings',
+  'theme',
+  'feedback',
+];
 
 export const QuizBuilderPage: React.FC = () => {
   const { quizId } = useParams<{ quizId: string }>();
@@ -92,11 +115,14 @@ export const QuizBuilderPage: React.FC = () => {
   const [showScoreImmediately, setShowScoreImmediately] = useState(true);
   const [showAnswersAfterSubmit, setShowAnswersAfterSubmit] = useState(false);
   const [passPercent, setPassPercent] = useState(50);
+  const { mode } = useTheme();
   const [tabSwitchTracking, setTabSwitchTracking] = useState(false);
   const [theme, setTheme] = useState<QuizTheme>(DEFAULT_THEME);
+  const [feedbackConfig, setFeedbackConfig] = useState<FeedbackConfig>(DEFAULT_FEEDBACK_CONFIG);
 
   const [questions, setQuestions] = useState<EditableQuestion[]>([]);
   const [formFields, setFormFields] = useState<FormFieldDoc[]>([]);
+  const [feedbackQuestions, setFeedbackQuestions] = useState<FeedbackQuestionDoc[]>([]);
 
   // Custom form field creator
   const [customLabel, setCustomLabel] = useState('');
@@ -112,6 +138,7 @@ export const QuizBuilderPage: React.FC = () => {
   const [uploadingCount, setUploadingCount] = useState(0);
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
+  const previewPalette = useMemo(() => getVisitArtPalette(), []);
 
   const handleUploadStateChange = useCallback((uploading: boolean) => {
     setUploadingCount((c) => Math.max(0, c + (uploading ? 1 : -1)));
@@ -159,8 +186,10 @@ export const QuizBuilderPage: React.FC = () => {
         setPassPercent(data.quiz.passPercent);
         setTabSwitchTracking(data.quiz.tabSwitchTracking);
         setTheme(data.quiz.theme);
+        setFeedbackConfig(data.quiz.feedbackConfig || DEFAULT_FEEDBACK_CONFIG);
         setQuestions(data.questions);
         setFormFields(data.formFields);
+        setFeedbackQuestions(data.feedbackQuestions || []);
         setLoading(false);
         setTimeout(() => {
           initializedRef.current = true;
@@ -208,6 +237,7 @@ export const QuizBuilderPage: React.FC = () => {
           passPercent,
           accessCodeHash,
           theme,
+          feedbackConfig,
           tabSwitchTracking,
         },
         questions,
@@ -217,7 +247,8 @@ export const QuizBuilderPage: React.FC = () => {
           status: quizMeta.status,
           currentSlug: quizMeta.slug,
           slugCustomized: quizMeta.slugCustomized,
-        }
+        },
+        feedbackQuestions
       );
       if (syncedSlug && syncedSlug !== quizMeta.slug) {
         setQuizMeta((prev) => (prev ? { ...prev, slug: syncedSlug } : prev));
@@ -249,9 +280,11 @@ export const QuizBuilderPage: React.FC = () => {
     passPercent,
     accessCodeHash,
     theme,
+    feedbackConfig,
     tabSwitchTracking,
     questions,
     formFields,
+    feedbackQuestions,
   ]);
 
   // Autosave every 2.5 seconds after edits (paused while images are uploading)
@@ -304,11 +337,27 @@ export const QuizBuilderPage: React.FC = () => {
     if (theme.backgroundImageUrl && !isSafeImageSource(theme.backgroundImageUrl)) {
       errors.push('Background image must be a valid http(s) URL or uploaded image.');
     }
+    (theme.backgroundArtworkUrls || []).forEach((url, idx) => {
+      if (url.trim() && !isSafeImageSource(url.trim())) {
+        errors.push(`Background artwork URL #${idx + 1} must be a valid http(s) URL.`);
+      }
+    });
     if (theme.welcomeCoverUrl && !isSafeImageSource(theme.welcomeCoverUrl)) {
       errors.push('Welcome cover image must be a valid http(s) URL or uploaded image.');
     }
+    if (feedbackConfig.enabled) {
+      feedbackQuestions.forEach((fq, idx) => {
+        const label = `Feedback question ${idx + 1}`;
+        if (!fq.text.trim()) {
+          errors.push(`${label} is missing question text.`);
+        }
+        if (fq.type === 'choice' && fq.options.filter((o) => o.trim()).length < 2) {
+          errors.push(`${label} (Multiple choice) requires at least 2 options.`);
+        }
+      });
+    }
     return errors;
-  }, [title, questions, theme]);
+  }, [title, questions, theme, feedbackConfig.enabled, feedbackQuestions]);
 
   const handleApplyAccessCode = async () => {
     if (!quizId) return;
@@ -522,6 +571,59 @@ export const QuizBuilderPage: React.FC = () => {
     markDirty();
   };
 
+  const handleAddFeedbackQuestion = (type: FeedbackQuestionType) => {
+    const next: FeedbackQuestionDoc = {
+      id: generateId('fbq'),
+      text: '',
+      type,
+      required: false,
+      position: feedbackQuestions.length,
+      options: type === 'choice' ? ['Option 1', 'Option 2'] : [],
+    };
+    setFeedbackQuestions((prev) => [...prev, next]);
+    markDirty();
+  };
+
+  const handleUpdateFeedbackQuestion = (
+    index: number,
+    patch: Partial<FeedbackQuestionDoc>
+  ) => {
+    setFeedbackQuestions((prev) =>
+      prev.map((fq, i) => {
+        if (i !== index) return fq;
+        const updated = { ...fq, ...patch };
+        if (patch.type && patch.type !== fq.type) {
+          updated.options =
+            patch.type === 'choice'
+              ? fq.options.length >= 2
+                ? fq.options
+                : ['Option 1', 'Option 2']
+              : [];
+        }
+        return updated;
+      })
+    );
+    markDirty();
+  };
+
+  const handleMoveFeedbackQuestion = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= feedbackQuestions.length) return;
+    setFeedbackQuestions((prev) => {
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next.map((fq, pos) => ({ ...fq, position: pos }));
+    });
+    markDirty();
+  };
+
+  const handleDeleteFeedbackQuestion = (index: number) => {
+    setFeedbackQuestions((prev) =>
+      prev.filter((_, i) => i !== index).map((fq, pos) => ({ ...fq, position: pos }))
+    );
+    markDirty();
+  };
+
   const handlePreview = async () => {
     if (!quizId) return;
     if (isDirty) {
@@ -550,7 +652,8 @@ export const QuizBuilderPage: React.FC = () => {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
         <FullPageSpinner label="Loading quiz builder..." />
       </div>
@@ -559,54 +662,50 @@ export const QuizBuilderPage: React.FC = () => {
 
   if (loadError || !quizMeta) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen relative">
+        <PainterlyBackground />
         <Navbar />
-        <div className="max-w-lg mx-auto p-6 mt-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center space-y-4">
-          <p className="text-sm font-medium text-red-700 dark:text-red-400">
-            {loadError || 'Quiz not found'}
-          </p>
-          <div className="flex justify-center">
-            <OwnerBackButton />
+        <div className="w-full max-w-full sm:max-w-lg mx-auto px-4 mt-8 sm:mt-12">
+          <div className="p-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl shadow-sm text-center space-y-4">
+            <p className="text-sm font-medium text-red-700 dark:text-red-400 wrap-anywhere">
+              {loadError || 'Quiz not found'}
+            </p>
+            <div className="flex justify-center">
+              <OwnerBackButton className="w-full sm:w-auto" />
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  const previewBtnText = theme.buttonTextColor || getReadableTextColor(theme.primary);
-  const previewTextColor = theme.textColor || (isDarkBackground(theme.background) ? '#F8FAFC' : '#0F172A');
-  const previewLightText = !isDarkBackground(previewTextColor);
+  const previewAppearance = resolveQuizAppearance(theme, mode === 'dark');
   const normalizedBgImg = normalizeImageUrl(theme.backgroundImageUrl || '');
-  const previewCardClasses =
-    theme.cardStyle === 'glass'
-      ? previewLightText
-        ? 'bg-slate-900/70 backdrop-blur-md border-white/20 shadow-lg'
-        : 'bg-white/80 backdrop-blur-md border-white/60 shadow-lg'
-      : theme.cardStyle === 'minimal'
-      ? previewLightText
-        ? 'bg-slate-900/35 border-white/15'
-        : normalizedBgImg
-        ? 'bg-white/90 border-slate-200/70'
-        : 'bg-transparent border-slate-300/60'
-      : previewLightText
-      ? 'bg-slate-900 border-slate-800 shadow-sm'
-      : 'bg-white border-slate-200 shadow-sm';
+  const validArtworkUrls = (theme.backgroundArtworkUrls || [])
+    .map((u) => normalizeImageUrl(u))
+    .filter((u) => u && isSafeImageSource(u));
+  const previewArtworkUrl =
+    validArtworkUrls[0] ||
+    (normalizedBgImg && isSafeImageSource(normalizedBgImg) ? normalizedBgImg : '');
+  const previewPaletteVariant = mode === 'dark' ? previewPalette.dark : previewPalette.light;
+  const previewLightOverlay = previewAppearance.isLightText;
 
   const inputClass =
-    'w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
+    'w-full px-3.5 py-2.5 text-base sm:text-sm bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
   const smallInputClass =
-    'w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
+    'w-full px-3 py-2 text-base sm:text-sm bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200';
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
+      <PainterlyBackground />
       <Navbar />
 
       {/* Builder Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-16 z-20 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 sticky top-14 sm:top-16 z-20 transition-colors">
+        <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <OwnerBackButton />
-            <h1 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+            <h1 className="text-base font-semibold text-slate-900 dark:text-white truncate min-w-0">
               {title || 'Untitled Quiz'}
             </h1>
             <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
@@ -618,12 +717,12 @@ export const QuizBuilderPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
             <button
               type="button"
               onClick={performSave}
               disabled={saveStatus === 'saving' || isUploadingImages}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
               {isUploadingImages ? 'Uploading...' : 'Save'}
@@ -632,7 +731,7 @@ export const QuizBuilderPage: React.FC = () => {
               type="button"
               onClick={handlePreview}
               disabled={isUploadingImages}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
             >
               <Eye className="w-3.5 h-3.5" />
               Preview
@@ -640,7 +739,7 @@ export const QuizBuilderPage: React.FC = () => {
             {quizMeta.status === 'published' && quizMeta.slug ? (
               <Link
                 to={`/quiz/${quizId}/share`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 Share & Status
@@ -650,7 +749,7 @@ export const QuizBuilderPage: React.FC = () => {
                 type="button"
                 onClick={handlePublish}
                 disabled={publishing || isUploadingImages}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60 whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60 whitespace-nowrap"
               >
                 {publishing ? (
                   <InlineSpinner className="w-3.5 h-3.5" />
@@ -664,7 +763,7 @@ export const QuizBuilderPage: React.FC = () => {
         </div>
 
         {/* Builder Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-slate-100 dark:border-slate-800">
+        <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-slate-100 dark:border-slate-800">
           {(
             [
               { id: 'details', label: 'Details' },
@@ -672,13 +771,14 @@ export const QuizBuilderPage: React.FC = () => {
               { id: 'formFields', label: 'Form Fields' },
               { id: 'settings', label: 'Settings' },
               { id: 'theme', label: 'Theme' },
+              { id: 'feedback', label: `Feedback (${feedbackQuestions.length})` },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 sm:px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
                   ? 'border-slate-900 dark:border-slate-100 text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -690,18 +790,18 @@ export const QuizBuilderPage: React.FC = () => {
         </div>
       </div>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="w-full max-w-full lg:max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {saveError && (
           <div
             role="alert"
-            className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3"
+            className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 wrap-anywhere"
           >
             {saveError}
           </div>
         )}
 
         {validationErrors.length > 0 && (
-          <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-4 space-y-1.5">
+          <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-4 space-y-1.5 wrap-anywhere">
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>Required before publishing</span>
@@ -716,7 +816,7 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 1: DETAILS */}
         {activeTab === 'details' && (
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
+          <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-6 shadow-sm">
             <div className="space-y-4">
               <div>
                 <label
@@ -925,11 +1025,11 @@ export const QuizBuilderPage: React.FC = () => {
         {/* TAB 2: QUESTIONS */}
         {activeTab === 'questions' && (
           <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 shadow-sm">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 Add questions and mark correct answers. Answer keys are never exposed to students.
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 w-full sm:w-auto">
                 {(
                   [
                     { type: 'single', label: '+ Single choice' },
@@ -942,7 +1042,7 @@ export const QuizBuilderPage: React.FC = () => {
                     key={item.type}
                     type="button"
                     onClick={() => handleAddQuestion(item.type)}
-                    className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
                     {item.label}
                   </button>
@@ -951,7 +1051,7 @@ export const QuizBuilderPage: React.FC = () => {
             </div>
 
             {questions.length === 0 ? (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center space-y-3">
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-10 text-center space-y-3 shadow-sm">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   No questions yet.
                 </p>
@@ -969,7 +1069,7 @@ export const QuizBuilderPage: React.FC = () => {
                 {questions.map((q, qIdx) => (
                   <div
                     key={q.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+                    className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-5 shadow-sm"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                       <div className="flex items-center gap-3">
@@ -1207,7 +1307,7 @@ export const QuizBuilderPage: React.FC = () => {
         {/* TAB 3: FORM FIELDS */}
         {activeTab === 'formFields' && (
           <section className="space-y-6">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+            <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-4 shadow-sm">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   Respondent Form Fields
@@ -1316,7 +1416,7 @@ export const QuizBuilderPage: React.FC = () => {
             {/* Add Custom Field */}
             <form
               onSubmit={handleAddCustomField}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+              className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-4 shadow-sm"
             >
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Add Custom Field
@@ -1403,7 +1503,7 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 4: SETTINGS */}
         {activeTab === 'settings' && (
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
+          <section className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-6 space-y-6 shadow-sm">
             <div className="grid sm:grid-cols-2 gap-6">
               <div>
                 <label
@@ -1522,150 +1622,29 @@ export const QuizBuilderPage: React.FC = () => {
 
         {/* TAB 5: THEME */}
         {activeTab === 'theme' && (
-          <section className="grid lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-6 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6 shadow-sm">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   Public Quiz Theme
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Customize colors, card style, and images shown to students. Google Drive share
-                  links convert automatically.
+                  Choose a card style, customize colors and typography, and upload brand artwork.
                 </p>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="theme-primary"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                  >
-                    Primary Accent Color
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="theme-primary"
-                      type="color"
-                      value={theme.primary}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, primary: e.target.value }));
-                        markDirty();
-                      }}
-                      className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800"
-                    />
-                    <input
-                      type="text"
-                      value={theme.primary}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, primary: e.target.value }));
-                        markDirty();
-                      }}
-                      className="flex-1 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="theme-bg"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                  >
-                    Page Background Color
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="theme-bg"
-                      type="color"
-                      value={theme.background}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, background: e.target.value }));
-                        markDirty();
-                      }}
-                      className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800"
-                    />
-                    <input
-                      type="text"
-                      value={theme.background}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, background: e.target.value }));
-                        markDirty();
-                      }}
-                      className="flex-1 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="theme-text-color"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                  >
-                    Text Color
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="theme-text-color"
-                      type="color"
-                      value={theme.textColor || '#0F172A'}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, textColor: e.target.value }));
-                        markDirty();
-                      }}
-                      className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800"
-                    />
-                    <input
-                      type="text"
-                      value={theme.textColor || '#0F172A'}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, textColor: e.target.value }));
-                        markDirty();
-                      }}
-                      className="flex-1 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="theme-btn-text-color"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
-                  >
-                    Button Text Color
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="theme-btn-text-color"
-                      type="color"
-                      value={theme.buttonTextColor || '#FFFFFF'}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
-                        markDirty();
-                      }}
-                      className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800"
-                    />
-                    <input
-                      type="text"
-                      value={theme.buttonTextColor || '#FFFFFF'}
-                      onChange={(e) => {
-                        setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
-                        markDirty();
-                      }}
-                      className="flex-1 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  </div>
-                </div>
-              </div>
-
+              {/* Card Style Selector (4 options: Glass, Solid, Minimal, Custom) */}
               <div>
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
                   Card Style
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   {(
                     [
                       { id: 'glass', label: 'Glass' },
                       { id: 'solid', label: 'Solid' },
                       { id: 'minimal', label: 'Minimal' },
+                      { id: 'custom', label: 'Custom' },
                     ] as const
                   ).map((option) => {
                     const selected = (theme.cardStyle || 'solid') === option.id;
@@ -1681,7 +1660,7 @@ export const QuizBuilderPage: React.FC = () => {
                           markDirty();
                         }}
                         aria-pressed={selected}
-                        className={`py-2.5 min-h-[42px] text-xs font-semibold rounded-lg border transition-colors ${
+                        className={`w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold rounded-lg border transition-colors ${
                           selected
                             ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -1691,6 +1670,519 @@ export const QuizBuilderPage: React.FC = () => {
                       </button>
                     );
                   })}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                  {(theme.cardStyle || 'solid') === 'glass' &&
+                    'Semi-transparent frosted white card with backdrop blur over the page background.'}
+                  {(theme.cardStyle || 'solid') === 'solid' &&
+                    'Opaque white card with soft shadow for crisp readability.'}
+                  {(theme.cardStyle || 'solid') === 'minimal' &&
+                    'Transparent card with a thin border directly on the page background.'}
+                  {(theme.cardStyle || 'solid') === 'custom' &&
+                    'Uses your custom card, text, button, accent, and page background colors below.'}
+                </p>
+              </div>
+
+              {/* Color Controls (all 6 color pickers + hex inputs) */}
+              <div className="space-y-3 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
+                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {theme.cardStyle === 'custom' ? 'Custom Colors' : 'Theme & Button Colors'}
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {theme.cardStyle === 'custom' && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="theme-card-bg"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                        >
+                          Card background color
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="theme-card-bg"
+                            type="color"
+                            value={theme.cardColor || '#FFFFFF'}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setTheme((prev) => ({
+                                ...prev,
+                                cardColor: nextVal,
+                                cardTextColor:
+                                  prev.cardTextColor ||
+                                  (isDarkBackground(nextVal) ? '#F8FAFC' : '#0F172A'),
+                              }));
+                              markDirty();
+                            }}
+                            className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Card background hex"
+                            value={theme.cardColor || '#FFFFFF'}
+                            onChange={(e) => {
+                              setTheme((prev) => ({ ...prev, cardColor: e.target.value }));
+                              markDirty();
+                            }}
+                            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="theme-card-text"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                        >
+                          Card text color
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="theme-card-text"
+                            type="color"
+                            value={theme.cardTextColor || theme.textColor || '#0F172A'}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setTheme((prev) => ({
+                                ...prev,
+                                cardTextColor: nextVal,
+                                textColor: nextVal,
+                              }));
+                              markDirty();
+                            }}
+                            className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Card text hex"
+                            value={theme.cardTextColor || theme.textColor || '#0F172A'}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setTheme((prev) => ({
+                                ...prev,
+                                cardTextColor: nextVal,
+                                textColor: nextVal,
+                              }));
+                              markDirty();
+                            }}
+                            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="theme-button-color"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                    >
+                      Button color
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="theme-button-color"
+                        type="color"
+                        value={theme.buttonColor || theme.primary || '#1E293B'}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setTheme((prev) => ({
+                            ...prev,
+                            buttonColor: nextVal,
+                            primary: nextVal,
+                          }));
+                          markDirty();
+                        }}
+                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Button color hex"
+                        value={theme.buttonColor || theme.primary || '#1E293B'}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setTheme((prev) => ({
+                            ...prev,
+                            buttonColor: nextVal,
+                            primary: nextVal,
+                          }));
+                          markDirty();
+                        }}
+                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="theme-btn-text-color"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                    >
+                      Button text color
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="theme-btn-text-color"
+                        type="color"
+                        value={theme.buttonTextColor || '#FFFFFF'}
+                        onChange={(e) => {
+                          setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
+                          markDirty();
+                        }}
+                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Button text hex"
+                        value={theme.buttonTextColor || '#FFFFFF'}
+                        onChange={(e) => {
+                          setTheme((prev) => ({ ...prev, buttonTextColor: e.target.value }));
+                          markDirty();
+                        }}
+                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="theme-accent-color"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                    >
+                      Accent color
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="theme-accent-color"
+                        type="color"
+                        value={theme.accentColor || theme.primary || '#2563EB'}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setTheme((prev) => ({
+                            ...prev,
+                            accentColor: nextVal,
+                            primary: prev.cardStyle === 'custom' ? prev.primary : nextVal,
+                          }));
+                          markDirty();
+                        }}
+                        className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Accent color hex"
+                        value={theme.accentColor || theme.primary || '#2563EB'}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setTheme((prev) => ({
+                            ...prev,
+                            accentColor: nextVal,
+                            primary: prev.cardStyle === 'custom' ? prev.primary : nextVal,
+                          }));
+                          markDirty();
+                        }}
+                        className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  {theme.cardStyle === 'custom' && (
+                    <div>
+                      <label
+                        htmlFor="theme-bg"
+                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                      >
+                        Page background color
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="theme-bg"
+                          type="color"
+                          value={theme.background || '#F8FAFC'}
+                          onChange={(e) => {
+                            setTheme((prev) => ({ ...prev, background: e.target.value }));
+                            markDirty();
+                          }}
+                          className="w-11 h-11 rounded border border-slate-300 dark:border-slate-700 p-1 cursor-pointer bg-white dark:bg-slate-800 shrink-0"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Page background hex"
+                          value={theme.background || '#F8FAFC'}
+                          onChange={(e) => {
+                            setTheme((prev) => ({ ...prev, background: e.target.value }));
+                            markDirty();
+                          }}
+                          className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Text Style Controls (Section E) */}
+              <div className="space-y-4 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
+                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Text style
+                </span>
+
+                <div>
+                  <label
+                    htmlFor="theme-font-family"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                  >
+                    Font family
+                  </label>
+                  <select
+                    id="theme-font-family"
+                    value={theme.fontFamily || 'sans'}
+                    onChange={(e) => {
+                      setTheme((prev) => ({
+                        ...prev,
+                        fontFamily: e.target.value as QuizFontFamily,
+                      }));
+                      markDirty();
+                    }}
+                    className={smallInputClass}
+                  >
+                    {FONT_FAMILY_OPTIONS.map((font) => (
+                      <option key={font.id} value={font.id}>
+                        {font.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="theme-title-size"
+                        className="text-xs font-medium text-slate-600 dark:text-slate-400"
+                      >
+                        Title size
+                      </label>
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {theme.titleSize ?? 28}px
+                      </span>
+                    </div>
+                    <input
+                      id="theme-title-size"
+                      type="range"
+                      min={18}
+                      max={48}
+                      step={1}
+                      value={theme.titleSize ?? 28}
+                      onChange={(e) => {
+                        setTheme((prev) => ({
+                          ...prev,
+                          titleSize: Number(e.target.value) || 28,
+                        }));
+                        markDirty();
+                      }}
+                      className="w-full accent-slate-900 dark:accent-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="theme-body-size"
+                        className="text-xs font-medium text-slate-600 dark:text-slate-400"
+                      >
+                        Body size
+                      </label>
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {theme.bodySize ?? 16}px
+                      </span>
+                    </div>
+                    <input
+                      id="theme-body-size"
+                      type="range"
+                      min={12}
+                      max={24}
+                      step={1}
+                      value={theme.bodySize ?? 16}
+                      onChange={(e) => {
+                        setTheme((prev) => ({
+                          ...prev,
+                          bodySize: Number(e.target.value) || 16,
+                        }));
+                        markDirty();
+                      }}
+                      className="w-full accent-slate-900 dark:accent-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                      Title weight & style
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            titleBold: !(prev.titleBold ?? true),
+                          }));
+                          markDirty();
+                        }}
+                        aria-pressed={theme.titleBold ?? true}
+                        aria-label="Title bold"
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                          (theme.titleBold ?? true)
+                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        <Bold className="w-3.5 h-3.5" />
+                        Bold
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            titleItalic: !prev.titleItalic,
+                          }));
+                          markDirty();
+                        }}
+                        aria-pressed={Boolean(theme.titleItalic)}
+                        aria-label="Title italic"
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                          theme.titleItalic
+                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        <Italic className="w-3.5 h-3.5" />
+                        Italic
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                      Body weight & style
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            bodyBold: !prev.bodyBold,
+                          }));
+                          markDirty();
+                        }}
+                        aria-pressed={Boolean(theme.bodyBold)}
+                        aria-label="Body bold"
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                          theme.bodyBold
+                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        <Bold className="w-3.5 h-3.5" />
+                        Bold
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme((prev) => ({
+                            ...prev,
+                            bodyItalic: !prev.bodyItalic,
+                          }));
+                          markDirty();
+                        }}
+                        aria-pressed={Boolean(theme.bodyItalic)}
+                        aria-label="Body italic"
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                          theme.bodyItalic
+                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        <Italic className="w-3.5 h-3.5" />
+                        Italic
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                      Text alignment
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'left', label: 'Left', icon: AlignLeft },
+                          { id: 'center', label: 'Center', icon: AlignCenter },
+                          { id: 'right', label: 'Right', icon: AlignRight },
+                        ] as const
+                      ).map((alignOpt) => {
+                        const Icon = alignOpt.icon;
+                        const active = (theme.textAlign || 'left') === alignOpt.id;
+                        return (
+                          <button
+                            key={alignOpt.id}
+                            type="button"
+                            onClick={() => {
+                              setTheme((prev) => ({
+                                ...prev,
+                                textAlign: alignOpt.id as QuizTextAlign,
+                              }));
+                              markDirty();
+                            }}
+                            aria-pressed={active}
+                            className={`inline-flex items-center justify-center gap-1 py-2 min-h-[38px] text-xs font-medium rounded-lg border transition-colors ${
+                              active
+                                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{alignOpt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="theme-line-spacing"
+                        className="text-xs font-medium text-slate-600 dark:text-slate-400"
+                      >
+                        Line spacing
+                      </label>
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {(theme.lineSpacing ?? 1.5).toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      id="theme-line-spacing"
+                      type="range"
+                      min={1.2}
+                      max={2.0}
+                      step={0.05}
+                      value={theme.lineSpacing ?? 1.5}
+                      onChange={(e) => {
+                        setTheme((prev) => ({
+                          ...prev,
+                          lineSpacing: Number(e.target.value) || 1.5,
+                        }));
+                        markDirty();
+                      }}
+                      className="w-full accent-slate-900 dark:accent-slate-100 mt-2"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1731,36 +2223,134 @@ export const QuizBuilderPage: React.FC = () => {
                     maxWidth={1600}
                     onUploadStateChange={handleUploadStateChange}
                   />
+
+                  {/* Up to 5 rotating background artwork URLs */}
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                          Background Artwork URLs (optional, up to 5)
+                        </span>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          One is picked at random per visit with a soft readability overlay. Leave
+                          empty for the rotating watercolor background.
+                        </p>
+                      </div>
+                      {(theme.backgroundArtworkUrls || []).length < 5 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTheme((prev) => ({
+                              ...prev,
+                              backgroundArtworkUrls: [
+                                ...(prev.backgroundArtworkUrls || []).slice(0, 4),
+                                '',
+                              ],
+                            }));
+                            markDirty();
+                          }}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add URL ({(theme.backgroundArtworkUrls || []).length}/5)
+                        </button>
+                      )}
+                    </div>
+
+                    {(theme.backgroundArtworkUrls || []).length > 0 && (
+                      <div className="space-y-2">
+                        {(theme.backgroundArtworkUrls || []).map((artUrl, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <input
+                              type="url"
+                              value={artUrl}
+                              onChange={(e) => {
+                                const val = normalizeImageUrl(e.target.value);
+                                setTheme((prev) => {
+                                  const next = [...(prev.backgroundArtworkUrls || [])];
+                                  next[idx] = val;
+                                  return { ...prev, backgroundArtworkUrls: next };
+                                });
+                                markDirty();
+                              }}
+                              placeholder={`Artwork URL #${idx + 1} (https://...)`}
+                              aria-label={`Background artwork URL ${idx + 1}`}
+                              className="flex-1 min-w-0 px-3 py-2 text-xs bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTheme((prev) => ({
+                                  ...prev,
+                                  backgroundArtworkUrls: (prev.backgroundArtworkUrls || []).filter(
+                                    (_, i) => i !== idx
+                                  ),
+                                }));
+                                markDirty();
+                              }}
+                              aria-label={`Remove artwork URL ${idx + 1}`}
+                              className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </div>
 
             {/* Live Theme Preview */}
-            <div className="lg:col-span-6 space-y-2">
+            <div className="lg:col-span-6 space-y-2 lg:sticky lg:top-36">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Live Student View Preview
               </p>
               <div
-                className="relative rounded-xl border border-slate-200 dark:border-slate-800 p-6 overflow-hidden transition-colors"
-                style={{ backgroundColor: theme.background }}
+                className="relative rounded-xl border border-white/70 dark:border-slate-800/80 p-5 sm:p-6 overflow-hidden shadow-sm transition-colors"
+                style={{
+                  backgroundColor:
+                    previewAppearance.pageBackgroundColor || previewPaletteVariant.base,
+                }}
               >
-                {normalizedBgImg && (
+                {/* Mini Painterly Wash + Blobs (shown unless custom solid page bg overrides) */}
+                {!previewAppearance.pageBackgroundColor && (
                   <>
-                    <SafeImage
-                      src={normalizedBgImg}
-                      alt=""
-                      className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{ backgroundImage: previewPaletteVariant.wash }}
                     />
                     <div
-                      className="absolute inset-0 bg-slate-950/60 pointer-events-none"
+                      className="absolute -top-12 -left-12 w-44 h-44 rounded-full blur-2xl opacity-55 pointer-events-none"
+                      style={{ backgroundColor: previewPaletteVariant.blobs[0] }}
+                    />
+                    <div
+                      className="absolute -bottom-12 -right-10 w-44 h-44 rounded-full blur-2xl opacity-55 pointer-events-none"
+                      style={{ backgroundColor: previewPaletteVariant.blobs[3] }}
+                    />
+                  </>
+                )}
+
+                {previewArtworkUrl && (
+                  <>
+                    <SafeImage
+                      src={previewArtworkUrl}
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-cover pointer-events-none max-w-none"
+                    />
+                    <div
+                      className={`absolute inset-0 backdrop-blur-[2px] pointer-events-none ${
+                        previewLightOverlay ? 'bg-slate-950/55' : 'bg-white/60'
+                      }`}
                       aria-hidden="true"
                     />
                   </>
                 )}
 
                 <div
-                  className={`relative z-10 rounded-xl border p-5 space-y-4 transition-colors ${previewCardClasses}`}
-                  style={{ color: previewTextColor }}
+                  className={`relative z-10 rounded-xl border p-5 space-y-4 transition-colors ${previewAppearance.cardSurfaceClass}`}
+                  style={previewAppearance.cardSurfaceStyle}
                 >
                   {theme.bannerUrl && isSafeImageSource(theme.bannerUrl) && (
                     <SafeImage
@@ -1774,10 +2364,21 @@ export const QuizBuilderPage: React.FC = () => {
                       <SafeImage
                         src={theme.logoUrl}
                         alt="Logo preview"
-                        className="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white p-1"
+                        className="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
                       />
                     )}
-                    <h3 className="font-display text-lg font-bold">{title || 'Untitled Quiz'}</h3>
+                    <h3
+                      className="flex-1 min-w-0 wrap-anywhere"
+                      style={previewAppearance.titleStyle}
+                    >
+                      {title || 'Untitled Quiz'}
+                    </h3>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
+                    <div
+                      className="h-full w-2/3 rounded-full"
+                      style={{ backgroundColor: previewAppearance.accentColor }}
+                    />
                   </div>
                   {theme.welcomeCoverUrl && isSafeImageSource(theme.welcomeCoverUrl) && (
                     <SafeImage
@@ -1786,19 +2387,284 @@ export const QuizBuilderPage: React.FC = () => {
                       className="w-full h-24 object-cover rounded-lg"
                     />
                   )}
-                  <p className="text-xs leading-relaxed opacity-80">
+                  <p className="opacity-90 wrap-anywhere" style={previewAppearance.bodyStyle}>
                     {welcomeMessage || 'Welcome! Please fill in your details below to begin.'}
                   </p>
                   <button
                     type="button"
                     className="w-full py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-95"
-                    style={{ backgroundColor: theme.primary, color: previewBtnText }}
+                    style={{
+                      backgroundColor: previewAppearance.buttonColor,
+                      color: previewAppearance.buttonTextColor,
+                      fontFamily: previewAppearance.fontFamilyCss,
+                    }}
                   >
                     Start Quiz
                   </button>
                 </div>
               </div>
             </div>
+          </section>
+        )}
+
+        {/* TAB 6: FEEDBACK (Section F) */}
+        {activeTab === 'feedback' && (
+          <section className="space-y-6">
+            <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800/80 pb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                      End-of-Quiz Feedback Form
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    When enabled, students see a &ldquo;Share your feedback&rdquo; button after
+                    submitting their quiz. Feedback is stored separately from quiz answers.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 shrink-0 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={feedbackConfig.enabled}
+                    onChange={(e) => {
+                      setFeedbackConfig((prev) => ({ ...prev, enabled: e.target.checked }));
+                      markDirty();
+                    }}
+                    className="w-5 h-5 rounded border-slate-300 dark:border-slate-600"
+                  />
+                  Enable feedback form
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="fb-heading"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Form Heading
+                  </label>
+                  <input
+                    id="fb-heading"
+                    type="text"
+                    maxLength={160}
+                    value={feedbackConfig.heading}
+                    onChange={(e) => {
+                      setFeedbackConfig((prev) => ({ ...prev, heading: e.target.value }));
+                      markDirty();
+                    }}
+                    placeholder="Share your feedback"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="fb-intro"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Intro Message
+                  </label>
+                  <input
+                    id="fb-intro"
+                    type="text"
+                    maxLength={1000}
+                    value={feedbackConfig.intro}
+                    onChange={(e) => {
+                      setFeedbackConfig((prev) => ({ ...prev, intro: e.target.value }));
+                      markDirty();
+                    }}
+                    placeholder="Let us know how this quiz went for you."
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-4 shadow-sm">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Add questions for students to rate or comment on after completing the quiz.
+              </p>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 w-full sm:w-auto">
+                {(
+                  [
+                    { type: 'rating', label: '+ Rating (1–5 stars)' },
+                    { type: 'short', label: '+ Short text' },
+                    { type: 'long', label: '+ Long text' },
+                    { type: 'yesno', label: '+ Yes / No' },
+                    { type: 'choice', label: '+ Multiple choice' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.type}
+                    type="button"
+                    onClick={() => handleAddFeedbackQuestion(item.type)}
+                    className="w-full sm:w-auto px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {feedbackQuestions.length === 0 ? (
+              <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-8 sm:p-10 text-center space-y-3 shadow-sm">
+                <Star className="w-7 h-7 text-amber-500 mx-auto" />
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  No feedback questions yet.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleAddFeedbackQuestion('rating')}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white dark:text-slate-900 bg-slate-900 dark:bg-slate-100 rounded-lg hover:bg-slate-800 dark:hover:bg-white"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add 5-star rating question
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {feedbackQuestions.map((fq, idx) => (
+                  <div
+                    key={fq.id}
+                    className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/70 dark:border-slate-800/80 rounded-xl p-5 space-y-4 shadow-sm"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          F{idx + 1}
+                        </span>
+                        <select
+                          aria-label={`Feedback question ${idx + 1} type`}
+                          value={fq.type}
+                          onChange={(e) =>
+                            handleUpdateFeedbackQuestion(idx, {
+                              type: e.target.value as FeedbackQuestionType,
+                            })
+                          }
+                          className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                        >
+                          <option value="rating">Rating (1–5 stars)</option>
+                          <option value="short">Short text</option>
+                          <option value="long">Long text</option>
+                          <option value="yesno">Yes / No</option>
+                          <option value="choice">Multiple choice</option>
+                        </select>
+                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={fq.required}
+                            onChange={(e) =>
+                              handleUpdateFeedbackQuestion(idx, { required: e.target.checked })
+                            }
+                            className="w-4 h-4 rounded border-slate-300 dark:border-slate-600"
+                          />
+                          Required
+                        </label>
+                      </div>
+
+                      <div className="flex items-center gap-1 self-end sm:self-auto">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveFeedbackQuestion(idx, -1)}
+                          disabled={idx === 0}
+                          aria-label="Move feedback question up"
+                          className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveFeedbackQuestion(idx, 1)}
+                          disabled={idx === feedbackQuestions.length - 1}
+                          aria-label="Move feedback question down"
+                          className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFeedbackQuestion(idx)}
+                          aria-label="Delete feedback question"
+                          className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                        Question Text
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={fq.text}
+                        onChange={(e) =>
+                          handleUpdateFeedbackQuestion(idx, { text: e.target.value })
+                        }
+                        placeholder="e.g. How clear were the quiz questions?"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    {fq.type === 'choice' && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                            Choices
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateFeedbackQuestion(idx, {
+                                options: [...fq.options, `Option ${fq.options.length + 1}`],
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Add choice
+                          </button>
+                        </div>
+                        {fq.options.map((opt, optIdx) => (
+                          <div key={optIdx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={opt}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const nextOpts = fq.options.map((o, oi) =>
+                                  oi === optIdx ? val : o
+                                );
+                                handleUpdateFeedbackQuestion(idx, { options: nextOpts });
+                              }}
+                              className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                            />
+                            {fq.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateFeedbackQuestion(idx, {
+                                    options: fq.options.filter((_, oi) => oi !== optIdx),
+                                  })
+                                }
+                                aria-label="Remove choice"
+                                className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </main>
