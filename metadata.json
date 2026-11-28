@@ -1,0 +1,6 @@
+{
+  "name": "QuizLink",
+  "description": "Create customized timed quizzes, collect student details, grade automatically with Firebase, and view live analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

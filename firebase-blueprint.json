@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Quiz organizer profile stored under users/{uid}",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "createdAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Quiz metadata, schedule, settings, and theme configuration",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "welcomeMessage": { "type": "string", "maxLength": 2000 },
+        "thankYouMessage": { "type": "string", "maxLength": 2000 },
+        "resultMessage": { "type": "string", "maxLength": 2000 },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "timeLimitMinutes": { "type": "number" },
+        "attemptLimitPerEmail": { "type": "boolean" },
+        "shuffleQuestions": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "showScoreImmediately": { "type": "boolean" },
+        "showAnswersAfterSubmit": { "type": "boolean" },
+        "passPercent": { "type": "number" },
+        "accessCodeHash": { "type": "string", "maxLength": 128 },
+        "theme": {
+          "type": "object",
+          "description": "primary, background, textColor, buttonTextColor, logoUrl, bannerUrl, backgroundImageUrl, welcomeCoverUrl, cardStyle"
+        },
+        "slug": { "type": "string", "maxLength": 60 },
+        "slugCustomized": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "paused", "closed"] },
+        "tabSwitchTracking": { "type": "boolean" },
+        "responseCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "description",
+        "welcomeMessage",
+        "thankYouMessage",
+        "resultMessage",
+        "timeLimitMinutes",
+        "attemptLimitPerEmail",
+        "shuffleQuestions",
+        "shuffleOptions",
+        "showScoreImmediately",
+        "showAnswersAfterSubmit",
+        "passPercent",
+        "theme",
+        "status",
+        "tabSwitchTracking",
+        "responseCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SlugMapping": {
+      "title": "SlugMapping",
+      "description": "Public slug-to-quizId lookup and redirect mapping enforcing unique slugs up to 60 chars",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isRedirect": { "type": "boolean" },
+        "targetSlug": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quizId", "ownerId", "createdAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Public question definition (options included without isCorrect)",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short"] },
+        "points": { "type": "number" },
+        "negativePoints": { "type": "number" },
+        "timeLimitSeconds": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 420000 },
+        "position": { "type": "number" },
+        "publicOptions": { "type": "array" }
+      },
+      "required": ["text", "type", "points", "negativePoints", "position", "publicOptions"]
+    },
+    "Option": {
+      "title": "Option",
+      "description": "Owner-only option document containing the isCorrect flag",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "isCorrect": { "type": "boolean" },
+        "position": { "type": "number" }
+      },
+      "required": ["questionId", "text", "isCorrect", "position"]
+    },
+    "AnswerKey": {
+      "title": "AnswerKey",
+      "description": "Owner-only and Cloud-Function-only answer key for grading",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short"] },
+        "correctOptionIds": { "type": "array" },
+        "correctText": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["type", "correctOptionIds", "correctText"]
+    },
+    "FormField": {
+      "title": "FormField",
+      "description": "Respondent form field configuration",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["text", "email", "phone", "number", "dropdown", "yesno", "select"] },
+        "required": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "position": { "type": "number" },
+        "options": { "type": "array" },
+        "isDefault": { "type": "boolean" },
+        "key": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["label", "type", "required", "enabled", "position", "options", "isDefault", "key"]
+    },
+    "Response": {
+      "title": "Response",
+      "description": "Graded student submission written only by the Cloud Function",
+      "type": "object",
+      "properties": {
+        "respondentDetails": { "type": "object" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "score": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "rank": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "durationSeconds": { "type": "number" },
+        "attemptNumber": { "type": "number" },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "tabSwitchCount": { "type": "number" },
+        "deviceInfo": { "type": "object" }
+      },
+      "required": [
+        "respondentDetails",
+        "email",
+        "score",
+        "totalPoints",
+        "percentage",
+        "passed",
+        "rank",
+        "startedAt",
+        "submittedAt",
+        "durationSeconds",
+        "attemptNumber",
+        "sessionId",
+        "tabSwitchCount",
+        "deviceInfo"
+      ]
+    },
+    "ResponseAnswer": {
+      "title": "ResponseAnswer",
+      "description": "Per-question graded answer written only by the Cloud Function",
+      "type": "object",
+      "properties": {
+        "selectedOptionIds": { "type": "array" },
+        "text": { "type": "string", "maxLength": 2000 },
+        "isCorrect": { "type": "boolean" },
+        "pointsAwarded": { "type": "number" }
+      },
+      "required": ["selectedOptionIds", "text", "isCorrect", "pointsAwarded"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Owner audit log for exports and deletions",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "enum": ["export_csv", "export_xlsx", "delete_response", "delete_quiz"] },
+        "quizId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "action", "quizId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Owner profile documents"
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Quiz configuration documents"
+    },
+    "/slugs/{slug}": {
+      "schema": { "$ref": "#/entities/SlugMapping" },
+      "description": "Unique 6-character slug to quizId mapping"
+    },
+    "/quizzes/{quizId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Public question definitions without isCorrect"
+    },
+    "/quizzes/{quizId}/options/{optionId}": {
+      "schema": { "$ref": "#/entities/Option" },
+      "description": "Owner-only option documents including isCorrect"
+    },
+    "/quizzes/{quizId}/answerKeys/{questionId}": {
+      "schema": { "$ref": "#/entities/AnswerKey" },
+      "description": "Owner-only answer keys for server-side grading"
+    },
+    "/quizzes/{quizId}/formFields/{fieldId}": {
+      "schema": { "$ref": "#/entities/FormField" },
+      "description": "Respondent form fields for a quiz"
+    },
+    "/quizzes/{quizId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/Response" },
+      "description": "Graded student responses (Cloud Function writes only)"
+    },
+    "/quizzes/{quizId}/responses/{responseId}/answers/{questionId}": {
+      "schema": { "$ref": "#/entities/ResponseAnswer" },
+      "description": "Per-question graded student answers"
+    },
+    "/audit_log/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Audit trail for owner exports and deletions"
+    }
+  }
+}
