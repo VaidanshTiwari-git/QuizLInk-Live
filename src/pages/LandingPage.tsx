@@ -73,11 +73,8 @@ export const LandingPage: React.FC = () => {
 
   const handleSignIn = async () => {
     setSigningIn(true);
-    const signedIn = await signInWithGoogle();
+    await signInWithGoogle();
     setSigningIn(false);
-    if (signedIn) {
-      navigate('/dashboard');
-    }
   };
 
   const handleOpenQuizCode = (e: React.FormEvent) => {
@@ -104,7 +101,7 @@ export const LandingPage: React.FC = () => {
 
       <main className="flex-1 w-full ql-page-enter">
         {/* Hero */}
-        <section className="border-b border-slate-200/70 dark:border-slate-800/70 bg-white/65 dark:bg-slate-900/65 backdrop-blur-md">
+        <section className="ql-band-hero">
           <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <div className="lg:col-span-6 flex flex-col justify-center space-y-5 min-w-0">
               <h1
@@ -176,7 +173,7 @@ export const LandingPage: React.FC = () => {
                     value={slugInput}
                     onChange={(e) => setSlugInput(e.target.value)}
                     placeholder="Enter quiz code or link"
-                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/95 dark:bg-slate-950/85 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-xl shadow-xs transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900"
+                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/95 dark:bg-slate-900/90 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-xl shadow-xs transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900"
                   />
                   <button
                     type="submit"
@@ -239,7 +236,7 @@ export const LandingPage: React.FC = () => {
         {/* Feature Grid */}
         <section
           id="features"
-          className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md"
+          className="ql-band-features"
         >
           <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8">
             <div className="max-w-2xl space-y-2">
@@ -271,13 +268,13 @@ export const LandingPage: React.FC = () => {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md py-6 px-4 sm:px-6">
-        <div className="w-full max-w-full lg:max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-medium text-slate-700 dark:text-slate-300">QuizLink</span>
+      <footer className="ql-footer py-6 px-4 sm:px-6">
+        <div className="w-full max-w-full lg:max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <span className="ql-footer-brand font-medium text-slate-700 dark:text-slate-200">QuizLink</span>
           <button
             type="button"
             onClick={handleBackToTop}
-            className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="ql-footer-link text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             Back to top
           </button>

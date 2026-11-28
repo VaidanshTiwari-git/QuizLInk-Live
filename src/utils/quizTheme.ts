@@ -116,8 +116,11 @@ export function resolveQuizAppearance(
     textColor = '#0F172A';
     cardSurfaceClass = 'backdrop-blur-md shadow-xl';
     cardSurfaceStyle = {
-      backgroundColor: 'rgba(255, 255, 255, 0.66)',
-      borderColor: 'rgba(255, 255, 255, 0.78)',
+      backgroundColor: 'rgba(255, 255, 255, 0.74)',
+      backgroundImage:
+        'linear-gradient(150deg, rgba(255, 255, 255, 0.84) 0%, rgba(240, 249, 255, 0.72) 55%, rgba(245, 243, 255, 0.76) 100%)',
+      borderColor: 'rgba(255, 255, 255, 0.82)',
+      borderRadius: '16px',
       color: textColor,
       fontFamily: fontFamilyCss,
       textAlign,

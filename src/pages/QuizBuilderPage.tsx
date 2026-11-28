@@ -24,7 +24,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
-import { ImageFieldControl } from '../components/ImageFieldControl';
+import { ArtworkUrlField, ImageFieldControl } from '../components/ImageFieldControl';
 import { Navbar } from '../components/Navbar';
 import { DateTimeSplitInput, NumericInput } from '../components/NumericInput';
 import { OwnerBackButton } from '../components/OwnerBackButton';
@@ -61,11 +61,13 @@ import {
   QuizTextAlign,
   QuizTheme,
 } from '../types/quiz';
-import { getVisitArtPalette } from '../utils/artBackground';
+import { selectGradientForStep } from '../utils/artBackground';
 import { generateId, hashAccessCode } from '../utils/crypto';
 import {
   fromDateTimeLocalValue,
+  GOOGLE_SEARCH_LINK_ERROR,
   isDarkBackground,
+  isGoogleSearchOrShareLink,
   isSafeImageSource,
   isValidEmail,
   isValidHttpsUrl,
@@ -131,7 +133,7 @@ const SettingsSwitchRow: React.FC<{
       }}
       className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/40 ${
         disabled ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
-      } ${checked ? 'bg-slate-900 dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'}`}
+      } ${checked ? 'bg-[var(--ql-btn-bg)]' : 'bg-slate-300 dark:bg-slate-700'}`}
     >
       <span
         aria-hidden="true"
@@ -230,7 +232,10 @@ export const QuizBuilderPage: React.FC = () => {
   const commitRegistryRef = useRef<Map<string, () => number | string>>(new Map());
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
-  const previewPalette = useMemo(() => getVisitArtPalette(), []);
+  const previewPaletteVariant = useMemo(
+    () => selectGradientForStep(`builder-${quizId || 'default'}`, mode),
+    [quizId, mode]
+  );
   const emptyTitleFallbackSlug = useMemo(() => slugifyTitle(''), []);
 
   const registerNumericCommit = useCallback(
@@ -534,7 +539,12 @@ export const QuizBuilderPage: React.FC = () => {
       if (!q.text.trim()) {
         issues.push({ message: `${label} is missing question text.`, tab: 'questions' });
       }
-      if (q.imageUrl && !isSafeImageSource(q.imageUrl)) {
+      if (q.imageUrl && isGoogleSearchOrShareLink(q.imageUrl)) {
+        issues.push({
+          message: `${label} image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+          tab: 'questions',
+        });
+      } else if (q.imageUrl && !isSafeImageSource(q.imageUrl)) {
         issues.push({
           message: `${label} image must be a valid http(s) URL or uploaded image.`,
           tab: 'questions',
@@ -589,36 +599,61 @@ export const QuizBuilderPage: React.FC = () => {
         }
       }
     });
-    if (theme.logoUrl && !isSafeImageSource(theme.logoUrl)) {
+    if (theme.logoUrl && isGoogleSearchOrShareLink(theme.logoUrl)) {
+      issues.push({
+        message: `Logo image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'theme',
+      });
+    } else if (theme.logoUrl && !isSafeImageSource(theme.logoUrl)) {
       issues.push({
         message: 'Logo image must be a valid http(s) URL or uploaded image.',
         tab: 'theme',
       });
     }
-    if (theme.bannerUrl && !isSafeImageSource(theme.bannerUrl)) {
+    if (theme.bannerUrl && isGoogleSearchOrShareLink(theme.bannerUrl)) {
+      issues.push({
+        message: `Banner image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'theme',
+      });
+    } else if (theme.bannerUrl && !isSafeImageSource(theme.bannerUrl)) {
       issues.push({
         message: 'Banner image must be a valid http(s) URL or uploaded image.',
         tab: 'theme',
       });
     }
-    if (theme.backgroundImageUrl && !isSafeImageSource(theme.backgroundImageUrl)) {
+    if (theme.backgroundImageUrl && isGoogleSearchOrShareLink(theme.backgroundImageUrl)) {
+      issues.push({
+        message: `Background image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'theme',
+      });
+    } else if (theme.backgroundImageUrl && !isSafeImageSource(theme.backgroundImageUrl)) {
       issues.push({
         message: 'Background image must be a valid http(s) URL or uploaded image.',
         tab: 'theme',
       });
     }
     (theme.backgroundArtworkUrls || []).forEach((url, idx) => {
-      if (url.trim() && !isSafeImageSource(url.trim())) {
+      if (url.trim() && isGoogleSearchOrShareLink(url.trim())) {
+        issues.push({
+          message: `Background artwork URL #${idx + 1}: ${GOOGLE_SEARCH_LINK_ERROR}`,
+          tab: 'theme',
+        });
+      } else if (url.trim() && !isSafeImageSource(url.trim())) {
         issues.push({
           message: `Background artwork URL #${idx + 1} must be a valid http(s) URL.`,
           tab: 'theme',
         });
       }
     });
-    if (theme.welcomeCoverUrl && !isSafeImageSource(theme.welcomeCoverUrl)) {
+    if (theme.welcomeCoverUrl && isGoogleSearchOrShareLink(theme.welcomeCoverUrl)) {
+      issues.push({
+        message: `Welcome cover image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'details',
+      });
+    } else if (theme.welcomeCoverUrl && !isSafeImageSource(theme.welcomeCoverUrl)) {
       issues.push({
         message: 'Welcome cover image must be a valid http(s) URL or uploaded image.',
-        tab: 'theme',
+        tab: 'details',
       });
     }
     if (feedbackConfig.enabled) {
@@ -646,7 +681,12 @@ export const QuizBuilderPage: React.FC = () => {
       if (!org.name.trim()) {
         issues.push({ message: `${label} name is required.`, tab: 'settings' });
       }
-      if (org.photoUrl.trim() && !isSafeImageSource(org.photoUrl)) {
+      if (org.photoUrl.trim() && isGoogleSearchOrShareLink(org.photoUrl)) {
+        issues.push({
+          message: `${label} photo: ${GOOGLE_SEARCH_LINK_ERROR}`,
+          tab: 'settings',
+        });
+      } else if (org.photoUrl.trim() && !isSafeImageSource(org.photoUrl)) {
         issues.push({
           message: `${label} photo must be a valid URL or uploaded image.`,
           tab: 'settings',
@@ -1143,7 +1183,7 @@ export const QuizBuilderPage: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
+        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}`} />
         <Navbar />
         <FullPageSpinner label="Loading quiz builder..." />
       </div>
@@ -1153,7 +1193,7 @@ export const QuizBuilderPage: React.FC = () => {
   if (loadError || !quizMeta) {
     return (
       <div className="min-h-screen relative">
-        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
+        <PainterlyBackground transitionKey={`builder-${quizId || 'default'}`} />
         <Navbar />
         <div className="w-full max-w-full sm:max-w-lg mx-auto px-4 mt-8 sm:mt-12">
           <div className="p-6 ql-card text-center space-y-4">
@@ -1177,7 +1217,6 @@ export const QuizBuilderPage: React.FC = () => {
   const previewArtworkUrl =
     validArtworkUrls[0] ||
     (normalizedBgImg && isSafeImageSource(normalizedBgImg) ? normalizedBgImg : '');
-  const previewPaletteVariant = mode === 'dark' ? previewPalette.dark : previewPalette.light;
   const previewLightOverlay = previewAppearance.isLightText;
 
   const inputClass =
@@ -1187,11 +1226,11 @@ export const QuizBuilderPage: React.FC = () => {
 
   return (
     <div className="min-h-screen relative text-slate-900 dark:text-slate-100 transition-colors">
-      <PainterlyBackground transitionKey={`builder-${quizId || 'default'}-${activeTab}`} />
+      <PainterlyBackground transitionKey={`builder-${quizId || 'default'}`} />
       <Navbar />
 
       {/* Builder Toolbar */}
-      <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 sticky top-14 sm:top-16 z-20 transition-colors">
+      <div className="ql-subbar sticky top-14 sm:top-16 z-20 transition-colors">
         <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <OwnerBackButton />
@@ -1709,14 +1748,15 @@ export const QuizBuilderPage: React.FC = () => {
                           value={q.points}
                           min={0}
                           max={1000}
-                          step={0.5}
+                          step={1}
                           defaultValue={0}
                           allowDecimal
                           onChangeRaw={markDirty}
                           onCommit={(nextVal) => handleUpdateQuestion(qIdx, { points: nextVal })}
                           registerCommit={registerNumericCommit}
                           commitKey={`q:${q.id}:points`}
-                          className={`${smallInputClass} tabular-nums`}
+                          wrapperClassName="w-full"
+                          className="px-3 py-2 text-base sm:text-sm"
                         />
                       </div>
                       <div>
@@ -1732,7 +1772,7 @@ export const QuizBuilderPage: React.FC = () => {
                           value={q.negativePoints}
                           min={0}
                           max={1000}
-                          step={0.25}
+                          step={1}
                           defaultValue={0}
                           allowDecimal
                           onChangeRaw={markDirty}
@@ -1741,7 +1781,8 @@ export const QuizBuilderPage: React.FC = () => {
                           }
                           registerCommit={registerNumericCommit}
                           commitKey={`q:${q.id}:negativePoints`}
-                          className={`${smallInputClass} tabular-nums`}
+                          wrapperClassName="w-full"
+                          className="px-3 py-2 text-base sm:text-sm"
                         />
                       </div>
                       <div>
@@ -1765,7 +1806,8 @@ export const QuizBuilderPage: React.FC = () => {
                           }
                           registerCommit={registerNumericCommit}
                           commitKey={`q:${q.id}:timeLimitSeconds`}
-                          className={`${smallInputClass} tabular-nums`}
+                          wrapperClassName="w-full"
+                          className="px-3 py-2 text-base sm:text-sm"
                         />
                       </div>
                     </div>
@@ -2248,7 +2290,8 @@ export const QuizBuilderPage: React.FC = () => {
                       }}
                       registerCommit={registerNumericCommit}
                       commitKey="timeLimitMinutes"
-                      className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      wrapperClassName="w-28 shrink-0"
+                      className="px-2.5 py-1.5 text-sm sm:text-xs font-mono"
                     />
                   </div>
                 </div>
@@ -2457,7 +2500,8 @@ export const QuizBuilderPage: React.FC = () => {
                       }}
                       registerCommit={registerNumericCommit}
                       commitKey="passPercent"
-                      className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                      wrapperClassName="w-28 shrink-0"
+                      className="px-2.5 py-1.5 text-sm sm:text-xs font-mono"
                     />
                   </div>
                 </div>
@@ -3081,7 +3125,7 @@ export const QuizBuilderPage: React.FC = () => {
                         aria-pressed={selected}
                         className={`w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold rounded-lg border transition-colors ${
                           selected
-                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            ? 'ql-btn-primary !rounded-lg'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                         }`}
                       >
@@ -3453,7 +3497,7 @@ export const QuizBuilderPage: React.FC = () => {
                         aria-label="Title bold"
                         className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
                           (theme.titleBold ?? true)
-                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            ? 'ql-btn-primary !rounded-lg'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                         }`}
                       >
@@ -3473,7 +3517,7 @@ export const QuizBuilderPage: React.FC = () => {
                         aria-label="Title italic"
                         className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
                           theme.titleItalic
-                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            ? 'ql-btn-primary !rounded-lg'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                         }`}
                       >
@@ -3501,7 +3545,7 @@ export const QuizBuilderPage: React.FC = () => {
                         aria-label="Body bold"
                         className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
                           theme.bodyBold
-                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            ? 'ql-btn-primary !rounded-lg'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                         }`}
                       >
@@ -3521,7 +3565,7 @@ export const QuizBuilderPage: React.FC = () => {
                         aria-label="Body italic"
                         className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
                           theme.bodyItalic
-                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                            ? 'ql-btn-primary !rounded-lg'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                         }`}
                       >
@@ -3561,7 +3605,7 @@ export const QuizBuilderPage: React.FC = () => {
                             aria-pressed={active}
                             className={`inline-flex items-center justify-center gap-1 py-2 min-h-[38px] text-xs font-medium rounded-lg border transition-colors ${
                               active
-                                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                                ? 'ql-btn-primary !rounded-lg'
                                 : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                             }`}
                           >
@@ -3677,42 +3721,30 @@ export const QuizBuilderPage: React.FC = () => {
                     </div>
 
                     {(theme.backgroundArtworkUrls || []).length > 0 && (
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         {(theme.backgroundArtworkUrls || []).map((artUrl, idx) => (
-                          <div key={idx} className="flex items-center gap-2">
-                            <input
-                              type="url"
-                              value={artUrl}
-                              onChange={(e) => {
-                                const val = normalizeImageUrl(e.target.value);
-                                setTheme((prev) => {
-                                  const next = [...(prev.backgroundArtworkUrls || [])];
-                                  next[idx] = val;
-                                  return { ...prev, backgroundArtworkUrls: next };
-                                });
-                                markDirty();
-                              }}
-                              placeholder={`Artwork URL #${idx + 1} (https://...)`}
-                              aria-label={`Background artwork URL ${idx + 1}`}
-                              className="flex-1 min-w-0 px-3 py-2 text-xs bg-white/90 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-200"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTheme((prev) => ({
-                                  ...prev,
-                                  backgroundArtworkUrls: (prev.backgroundArtworkUrls || []).filter(
-                                    (_, i) => i !== idx
-                                  ),
-                                }));
-                                markDirty();
-                              }}
-                              aria-label={`Remove artwork URL ${idx + 1}`}
-                              className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg shrink-0"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                          <ArtworkUrlField
+                            key={idx}
+                            index={idx}
+                            value={artUrl}
+                            onChange={(val) => {
+                              setTheme((prev) => {
+                                const next = [...(prev.backgroundArtworkUrls || [])];
+                                next[idx] = val;
+                                return { ...prev, backgroundArtworkUrls: next };
+                              });
+                              markDirty();
+                            }}
+                            onRemove={() => {
+                              setTheme((prev) => ({
+                                ...prev,
+                                backgroundArtworkUrls: (prev.backgroundArtworkUrls || []).filter(
+                                  (_, i) => i !== idx
+                                ),
+                              }));
+                              markDirty();
+                            }}
+                          />
                         ))}
                       </div>
                     )}

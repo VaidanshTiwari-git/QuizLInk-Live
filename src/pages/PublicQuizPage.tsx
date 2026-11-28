@@ -50,6 +50,7 @@ import {
   formatClock,
   formatDateTime,
   formatDuration,
+  isDarkBackground,
   isSafeImageSource,
   isValidEmail,
   isValidHttpsUrl,
@@ -974,7 +975,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       style={{ fontFamily: fontFamilyCss }}
     >
       <PainterlyBackground
-        transitionKey={`quiz-${quiz.id}-${stage}-${stage === 'quiz' ? currentIdx : 'view'}`}
+        transitionKey={`quiz-${quiz.id}`}
         artworkUrl={hasBgImg ? selectedArtworkUrl : ''}
         onArtworkError={() => setBgImgFailed(true)}
         useDarkOverlay={isLightText}
@@ -1713,31 +1714,87 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.12 }}
-                className="bg-slate-50 text-slate-900 border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 sm:gap-4 text-center"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 items-stretch"
+                style={{ fontFamily: fontFamilyCss }}
               >
-                <div>
-                  <p className="text-xs text-slate-500">Score</p>
-                  <p className="text-xl font-bold tabular-nums">
+                <div
+                  className={`h-full rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
+                    isLightText
+                      ? 'bg-white/10 text-white'
+                      : 'bg-slate-50/90 text-slate-900'
+                  }`}
+                  style={{ borderColor: dividerStyle.borderColor }}
+                >
+                  <p className="text-xs font-medium opacity-75">Score</p>
+                  <p
+                    className="text-xl sm:text-2xl font-bold tabular-nums leading-tight mt-1.5"
+                    style={{
+                      color:
+                        isLightText !== isDarkBackground(accentColor)
+                          ? accentColor
+                          : undefined,
+                    }}
+                  >
                     {result.score} / {result.totalPoints}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500">Percentage</p>
-                  <p className="text-xl font-bold tabular-nums">{animatedPercent}%</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500">Status</p>
+
+                <div
+                  className={`h-full rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
+                    isLightText
+                      ? 'bg-white/10 text-white'
+                      : 'bg-slate-50/90 text-slate-900'
+                  }`}
+                  style={{ borderColor: dividerStyle.borderColor }}
+                >
+                  <p className="text-xs font-medium opacity-75">Percentage</p>
                   <p
-                    className={`text-base font-bold mt-0.5 ${
-                      result.passed ? 'text-emerald-700' : 'text-red-700'
+                    className="text-xl sm:text-2xl font-bold tabular-nums leading-tight mt-1.5"
+                    style={{
+                      color:
+                        isLightText !== isDarkBackground(accentColor)
+                          ? accentColor
+                          : undefined,
+                    }}
+                  >
+                    {animatedPercent}%
+                  </p>
+                </div>
+
+                <div
+                  className={`h-full rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
+                    isLightText
+                      ? 'bg-white/10 text-white'
+                      : 'bg-slate-50/90 text-slate-900'
+                  }`}
+                  style={{ borderColor: dividerStyle.borderColor }}
+                >
+                  <p className="text-xs font-medium opacity-75">Status</p>
+                  <span
+                    className={`mt-1.5 inline-flex items-center justify-center px-3 py-1 rounded-full text-sm sm:text-base font-bold leading-tight ${
+                      result.passed
+                        ? isLightText
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : isLightText
+                        ? 'bg-red-500/20 text-red-300 border border-red-400/35'
+                        : 'bg-red-100 text-red-800 border border-red-200'
                     }`}
                   >
                     {result.passed ? 'Passed' : 'Failed'}
-                  </p>
+                  </span>
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500">Time</p>
-                  <p className="text-base font-semibold tabular-nums mt-0.5">
+
+                <div
+                  className={`h-full rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
+                    isLightText
+                      ? 'bg-white/10 text-white'
+                      : 'bg-slate-50/90 text-slate-900'
+                  }`}
+                  style={{ borderColor: dividerStyle.borderColor }}
+                >
+                  <p className="text-xs font-medium opacity-75">Time</p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight mt-1.5">
                     {formatDuration(result.durationSeconds || 0)}
                   </p>
                 </div>
@@ -2063,64 +2120,85 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 <h2 className="text-base font-bold">Organisers</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {validOrganisers.map((org, idx) => {
+                    const trimmedEmail = org.email.trim();
+                    const trimmedPhone = org.phone.trim();
                     const hasLinkedIn = isValidHttpsUrl(org.linkedinUrl, false);
-                    const hasEmail = Boolean(org.email.trim()) && isValidEmail(org.email);
-                    const hasPhone = Boolean(org.phone.trim()) && isValidPhone(org.phone);
-                    const sanitizedTel = org.phone.replace(/[^\d+]/g, '');
+                    const hasEmail = Boolean(trimmedEmail) && isValidEmail(trimmedEmail);
+                    const hasPhone = Boolean(trimmedPhone) && isValidPhone(trimmedPhone);
+                    const sanitizedTel = trimmedPhone.replace(/(?!^\+)[^\d]/g, '');
 
                     return (
                       <div
                         key={`${org.name}-${idx}`}
-                        className="rounded-xl bg-white/90 text-slate-900 border border-slate-200/90 p-4 space-y-3 shadow-xs"
+                        className="rounded-xl bg-white/90 text-slate-900 border border-slate-200/90 p-4 flex flex-col justify-between gap-3 shadow-xs min-w-0"
                       >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <OrganiserAvatar
-                            name={org.name}
-                            photoUrl={org.photoUrl}
-                            accentColor={accentColor}
-                            buttonTextColor={buttonTextColor}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold text-slate-900 wrap-anywhere">
-                              {org.name}
-                            </p>
-                            {org.role.trim() && (
-                              <p className="text-xs text-slate-600 mt-0.5 wrap-anywhere">
-                                {org.role}
+                        <div className="space-y-2.5 min-w-0">
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <OrganiserAvatar
+                              name={org.name}
+                              photoUrl={org.photoUrl}
+                              accentColor={accentColor}
+                              buttonTextColor={buttonTextColor}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-slate-900 wrap-anywhere">
+                                {org.name}
                               </p>
-                            )}
+                              {org.role.trim() && (
+                                <p className="text-xs text-slate-600 mt-0.5 wrap-anywhere">
+                                  {org.role}
+                                </p>
+                              )}
+                            </div>
                           </div>
+
+                          {(hasEmail || hasPhone) && (
+                            <div className="space-y-1 text-xs text-slate-700">
+                              {hasEmail && (
+                                <p className="wrap-anywhere">
+                                  <span className="font-medium text-slate-500">Email:</span>{' '}
+                                  <span>{trimmedEmail}</span>
+                                </p>
+                              )}
+                              {hasPhone && (
+                                <p className="wrap-anywhere">
+                                  <span className="font-medium text-slate-500">Phone:</span>{' '}
+                                  <span className="tabular-nums">{trimmedPhone}</span>
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        {(hasLinkedIn || hasEmail || hasPhone) && (
+                        {(hasEmail || hasPhone || hasLinkedIn) && (
                           <div className="flex flex-wrap gap-2 pt-1">
-                            {hasLinkedIn && (
-                              <a
-                                href={org.linkedinUrl.trim()}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                LinkedIn
-                              </a>
-                            )}
                             {hasEmail && (
                               <a
-                                href={`mailto:${org.email.trim()}`}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
+                                href={`mailto:${trimmedEmail}`}
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 active:scale-[0.98] transition-all"
                               >
-                                <Mail className="w-3.5 h-3.5" />
+                                <Mail className="w-3.5 h-3.5 shrink-0" />
                                 Email
                               </a>
                             )}
                             {hasPhone && (
                               <a
                                 href={`tel:${sanitizedTel}`}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 active:scale-[0.98] transition-all"
                               >
-                                <Phone className="w-3.5 h-3.5" />
+                                <Phone className="w-3.5 h-3.5 shrink-0" />
                                 Call
+                              </a>
+                            )}
+                            {hasLinkedIn && (
+                              <a
+                                href={org.linkedinUrl.trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 active:scale-[0.98] transition-all"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                LinkedIn
                               </a>
                             )}
                           </div>

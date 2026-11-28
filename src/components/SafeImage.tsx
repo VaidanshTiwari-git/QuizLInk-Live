@@ -5,9 +5,17 @@ interface SafeImageProps {
   src?: string;
   alt: string;
   className?: string;
+  onLoadSuccess?: () => void;
+  onLoadError?: () => void;
 }
 
-export const SafeImage: React.FC<SafeImageProps> = ({ src, alt, className = '' }) => {
+export const SafeImage: React.FC<SafeImageProps> = ({
+  src,
+  alt,
+  className = '',
+  onLoadSuccess,
+  onLoadError,
+}) => {
   const normalized = normalizeImageUrl(src || '');
   const [failed, setFailed] = useState(false);
 
@@ -24,7 +32,11 @@ export const SafeImage: React.FC<SafeImageProps> = ({ src, alt, className = '' }
       src={normalized}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onLoad={() => onLoadSuccess?.()}
+      onError={() => {
+        setFailed(true);
+        onLoadError?.();
+      }}
       className={className}
     />
   );

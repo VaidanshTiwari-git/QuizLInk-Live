@@ -762,7 +762,7 @@ export const ResponsesPage: React.FC = () => {
             }
             className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm border transition-all duration-200 active:scale-[0.99] ${
               activeView === 'responses'
-                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-sm'
+                ? 'ql-btn-primary font-semibold'
                 : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 font-medium'
             }`}
           >
@@ -779,7 +779,7 @@ export const ResponsesPage: React.FC = () => {
             }
             className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm border transition-all duration-200 active:scale-[0.99] ${
               activeView === 'feedback'
-                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-sm'
+                ? 'ql-btn-primary font-semibold'
                 : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 font-medium'
             }`}
           >
@@ -1478,7 +1478,7 @@ export const ResponsesPage: React.FC = () => {
                       onClick={() => setSummaryFilter(chip.id)}
                       className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium border transition-colors ${
                         selected
-                          ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                          ? 'ql-btn-primary font-semibold'
                           : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
                       }`}
                     >

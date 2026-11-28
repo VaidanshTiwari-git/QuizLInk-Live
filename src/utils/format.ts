@@ -32,11 +32,54 @@ export function isValidHttpsUrl(url: string, allowEmpty = true): boolean {
 
 const SAFE_RASTER_DATA_URL_REGEX = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
+export const GOOGLE_SEARCH_LINK_ERROR =
+  'This is a Google search link, not an image. Right-click the picture and choose Copy image address, then paste that.';
+
+function tryParseUrlWithFallback(rawUrl: string): URL | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed);
+  } catch {
+    if (/^(?:[a-z0-9-]+\.)?(?:google\.[a-z.]+|share\.google)(?:\/|$)/i.test(trimmed)) {
+      try {
+        return new URL(`https://${trimmed}`);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export function isGoogleHost(hostname: string): boolean {
+  return /^(?:[a-z0-9-]+\.)?google\.[a-z.]+$/i.test(hostname);
+}
+
+export function isGoogleSearchOrShareLink(rawUrl: string): boolean {
+  const parsed = tryParseUrlWithFallback(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'share.google' || host.endsWith('.share.google')) {
+    return true;
+  }
+  if (isGoogleHost(host)) {
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    if (pathname === '/search') {
+      return !parsed.searchParams.get('imgurl');
+    }
+  }
+  return false;
+}
+
 export function isSafeImageSource(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return true;
   if (SAFE_RASTER_DATA_URL_REGEX.test(trimmed)) {
     return trimmed.length <= 420_000;
+  }
+  if (isGoogleSearchOrShareLink(trimmed)) {
+    return false;
   }
   return isSafeHttpUrl(trimmed);
 }
@@ -47,6 +90,7 @@ export function normalizeImageUrl(rawUrl: string, depth = 0): string {
   if (SAFE_RASTER_DATA_URL_REGEX.test(trimmed)) {
     return trimmed.length <= 420_000 ? trimmed : '';
   }
+  if (isGoogleSearchOrShareLink(trimmed)) return '';
   if (!isSafeHttpUrl(trimmed)) return '';
 
   try {
@@ -56,7 +100,7 @@ export function normalizeImageUrl(rawUrl: string, depth = 0): string {
     // Extract direct image URL from Google Images /imgres?...&imgurl=... links
     if (
       depth < 2 &&
-      /^(?:[a-z0-9-]+\.)?google\.[a-z.]+$/i.test(host) &&
+      isGoogleHost(host) &&
       parsed.pathname.replace(/\/+$/, '') === '/imgres'
     ) {
       const rawImgParam = parsed.searchParams.get('imgurl');
@@ -76,15 +120,18 @@ export function normalizeImageUrl(rawUrl: string, depth = 0): string {
     }
 
     if (host === 'drive.google.com') {
-      // Handle /file/d/<ID>/view...
+      // Handle /file/d/<ID>/view..., /file/d/<ID>/preview, /file/d/<ID>
       const fileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
       if (fileMatch?.[1]) {
-        return `https://drive.google.com/uc?export=view&id=${fileMatch[1]}`;
+        return `https://drive.google.com/thumbnail?id=${fileMatch[1]}&sz=w1600`;
       }
-      // Handle /open?id=<ID> or /uc?id=<ID>
-      const idParam = parsed.searchParams.get('id');
-      if (idParam && /^[a-zA-Z0-9_-]+$/.test(idParam)) {
-        return `https://drive.google.com/uc?export=view&id=${idParam}`;
+      // Handle /open?id=<ID>, /uc?id=<ID>, /thumbnail?id=<ID>
+      const pathClean = parsed.pathname.replace(/\/+$/, '');
+      if (pathClean === '/open' || pathClean === '/uc' || pathClean === '/thumbnail') {
+        const idParam = parsed.searchParams.get('id');
+        if (idParam && /^[a-zA-Z0-9_-]+$/.test(idParam)) {
+          return `https://drive.google.com/thumbnail?id=${idParam}&sz=w1600`;
+        }
       }
     }
     return trimmed;
