@@ -19,6 +19,11 @@ import {
 import {
   AnswerKeyDoc,
   AnswerReviewItem,
+  CertificateDesign,
+  CertificateElement,
+  CertificateNamePosition,
+  CertificateRule,
+  CertificateType,
   EditableQuestion,
   FeedbackConfig,
   FeedbackQuestionDoc,
@@ -38,6 +43,15 @@ import {
   StudentAnswerDraft,
   SubmissionResult,
 } from '../types/quiz';
+import {
+  assignCertificateTypesToResponses,
+  DEFAULT_CERTIFICATE_DESIGN,
+  DEFAULT_CERTIFICATE_NAME_POS,
+  sanitizeCertificateDesign,
+  sanitizeCertificateElements,
+  sanitizeCertificateNamePos,
+  sanitizeCertificateTypes,
+} from '../utils/certificate';
 import { generateId, sha256Hex } from '../utils/crypto';
 import { isSafeImageSource, isValidEmail, isValidHttpsUrl, isValidPhone } from '../utils/format';
 import {
@@ -389,6 +403,21 @@ function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
       heading: String(feedbackRaw.heading ?? DEFAULT_FEEDBACK_CONFIG.heading),
       intro: String(feedbackRaw.intro ?? DEFAULT_FEEDBACK_CONFIG.intro),
     },
+    certificateEnabled: Boolean(data.certificateEnabled),
+    certificateRule: data.certificateRule === 'everyone' ? 'everyone' : 'passed',
+    certificateDesign: sanitizeCertificateDesign(
+      data.certificateDesign as Partial<CertificateDesign> | undefined
+    ),
+    certificateTemplateUrl: sanitizeImageField(
+      typeof data.certificateTemplateUrl === 'string' ? data.certificateTemplateUrl : ''
+    ),
+    certificateNamePos: sanitizeCertificateNamePos(
+      data.certificateNamePos as Partial<CertificateNamePosition> | undefined
+    ),
+    certificateElements: sanitizeCertificateElements(data.certificateElements),
+    certificateTypes: sanitizeCertificateTypes(data.certificateTypes),
+    certificatesReleased:
+      data.certificatesReleased === undefined ? undefined : Boolean(data.certificatesReleased),
     slug: String(data.slug || ''),
     slugCustomized: Boolean(data.slugCustomized),
     status: (data.status as QuizStatus) || 'draft',
@@ -623,6 +652,14 @@ export async function createNewQuiz(ownerId: string): Promise<string> {
       passPercent: 50,
       accessCodeHash: '',
       theme: DEFAULT_THEME,
+      certificateEnabled: false,
+      certificateRule: 'passed',
+      certificateDesign: DEFAULT_CERTIFICATE_DESIGN,
+      certificateTemplateUrl: '',
+      certificateNamePos: DEFAULT_CERTIFICATE_NAME_POS,
+      certificateElements: [],
+      certificateTypes: [],
+      certificatesReleased: true,
       slug: '',
       slugCustomized: false,
       status: 'draft',
@@ -852,6 +889,14 @@ export async function saveQuizDraft(
     accessCodeHash: string;
     theme: QuizTheme;
     feedbackConfig?: FeedbackConfig;
+    certificateEnabled?: boolean;
+    certificateRule?: CertificateRule;
+    certificateDesign?: CertificateDesign;
+    certificateTemplateUrl?: string;
+    certificateNamePos?: CertificateNamePosition;
+    certificateElements?: CertificateElement[];
+    certificateTypes?: CertificateType[];
+    certificatesReleased?: boolean;
     tabSwitchTracking: boolean;
   },
   questions: EditableQuestion[],
@@ -900,6 +945,45 @@ export async function saveQuizDraft(
               heading: (quizPatch.feedbackConfig.heading || '').slice(0, 160),
               intro: (quizPatch.feedbackConfig.intro || '').slice(0, 1000),
             },
+          }
+        : {}),
+      ...(quizPatch.certificateEnabled !== undefined
+        ? { certificateEnabled: Boolean(quizPatch.certificateEnabled) }
+        : {}),
+      ...(quizPatch.certificateRule !== undefined
+        ? {
+            certificateRule:
+              quizPatch.certificateRule === 'everyone' ? 'everyone' : 'passed',
+          }
+        : {}),
+      ...(quizPatch.certificateDesign !== undefined
+        ? {
+            certificateDesign: sanitizeCertificateDesign(quizPatch.certificateDesign),
+          }
+        : {}),
+      ...(quizPatch.certificateTemplateUrl !== undefined
+        ? {
+            certificateTemplateUrl: sanitizeImageField(quizPatch.certificateTemplateUrl),
+          }
+        : {}),
+      ...(quizPatch.certificateNamePos !== undefined
+        ? {
+            certificateNamePos: sanitizeCertificateNamePos(quizPatch.certificateNamePos),
+          }
+        : {}),
+      ...(quizPatch.certificateElements !== undefined
+        ? {
+            certificateElements: sanitizeCertificateElements(quizPatch.certificateElements),
+          }
+        : {}),
+      ...(quizPatch.certificateTypes !== undefined
+        ? {
+            certificateTypes: sanitizeCertificateTypes(quizPatch.certificateTypes),
+          }
+        : {}),
+      ...(quizPatch.certificatesReleased !== undefined
+        ? {
+            certificatesReleased: Boolean(quizPatch.certificatesReleased),
           }
         : {}),
       tabSwitchTracking: Boolean(quizPatch.tabSwitchTracking),
@@ -1182,6 +1266,17 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
       passPercent: Math.max(0, Math.min(100, Number(data.quiz.passPercent) || 0)),
       accessCodeHash: '',
       theme: buildSanitizedTheme(data.quiz.theme),
+      certificateEnabled: Boolean(data.quiz.certificateEnabled),
+      certificateRule: data.quiz.certificateRule === 'everyone' ? 'everyone' : 'passed',
+      certificateDesign: sanitizeCertificateDesign(data.quiz.certificateDesign),
+      certificateTemplateUrl: sanitizeImageField(data.quiz.certificateTemplateUrl),
+      certificateNamePos: sanitizeCertificateNamePos(data.quiz.certificateNamePos),
+      certificateElements: sanitizeCertificateElements(data.quiz.certificateElements),
+      certificateTypes: sanitizeCertificateTypes(data.quiz.certificateTypes),
+      certificatesReleased:
+        data.quiz.certificatesReleased === undefined
+          ? true
+          : Boolean(data.quiz.certificatesReleased),
       slug: '',
       slugCustomized: false,
       status: 'draft',
@@ -1243,6 +1338,17 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         accessCodeHash: '',
         theme: data.quiz.theme,
         feedbackConfig: data.quiz.feedbackConfig,
+        certificateEnabled: Boolean(data.quiz.certificateEnabled),
+        certificateRule: data.quiz.certificateRule === 'everyone' ? 'everyone' : 'passed',
+        certificateDesign: sanitizeCertificateDesign(data.quiz.certificateDesign),
+        certificateTemplateUrl: sanitizeImageField(data.quiz.certificateTemplateUrl),
+        certificateNamePos: sanitizeCertificateNamePos(data.quiz.certificateNamePos),
+        certificateElements: sanitizeCertificateElements(data.quiz.certificateElements),
+        certificateTypes: sanitizeCertificateTypes(data.quiz.certificateTypes),
+        certificatesReleased:
+          data.quiz.certificatesReleased === undefined
+            ? true
+            : Boolean(data.quiz.certificatesReleased),
         tabSwitchTracking: data.quiz.tabSwitchTracking,
       },
       clonedQuestions,
@@ -1376,6 +1482,8 @@ export function subscribeQuizResponses(
             userAgent: String(dev.userAgent || ''),
           },
           graded: data.graded !== false,
+          certificateTypeId:
+            typeof data.certificateTypeId === 'string' ? data.certificateTypeId : '',
         };
       });
       onData(list);
@@ -1461,6 +1569,8 @@ export async function getResponseDetail(
         userAgent: String(dev.userAgent || ''),
       },
       graded: rData.graded !== false,
+      certificateTypeId:
+        typeof rData.certificateTypeId === 'string' ? rData.certificateTypeId : '',
     };
 
     const [ansSnap, qSnap, akSnap, ffSnap] = await Promise.all([
@@ -1998,11 +2108,12 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
 
   const task = (async () => {
     try {
-      const [quizSnap, qSnap, akSnap, respSnap] = await Promise.all([
+      const [quizSnap, qSnap, akSnap, respSnap, ffSnap] = await Promise.all([
         getDoc(doc(db, 'quizzes', quizId)),
         getDocs(query(collection(db, 'quizzes', quizId, 'questions'), orderBy('position', 'asc'))),
         getDocs(collection(db, 'quizzes', quizId, 'answerKeys')),
         getDocs(query(collection(db, 'quizzes', quizId, 'responses'), orderBy('submittedAt', 'asc'))),
+        getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
       ]);
 
       if (!quizSnap.exists()) return false;
@@ -2013,6 +2124,21 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
       if (ungradedDocs.length === 0 && !countMismatch) {
         return false;
       }
+
+      const formFields: FormFieldDoc[] = ffSnap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          key: String(data.key || d.id),
+          label: String(data.label || ''),
+          type: data.type,
+          required: Boolean(data.required),
+          enabled: Boolean(data.enabled),
+          position: Number(data.position ?? 0),
+          options: Array.isArray(data.options) ? data.options.map(String) : [],
+          isDefault: Boolean(data.isDefault),
+        };
+      });
 
       const questions = qSnap.docs.map((d) => {
         const data = d.data();
@@ -2144,11 +2270,33 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
       }
 
       const allScores = Array.from(computedByRespId.values()).map((v) => v.score);
+      const certInputs = respSnap.docs.map((rDoc) => {
+        const rData = rDoc.data();
+        const comp = computedByRespId.get(rDoc.id)!;
+        const rank = allScores.filter((s) => s > comp.score).length + 1;
+        return {
+          id: rDoc.id,
+          score: comp.score,
+          totalPoints: comp.totalPoints,
+          percentage: comp.percentage,
+          passed: comp.passed,
+          rank,
+          respondentDetails: (rData.respondentDetails as Record<string, string>) || {},
+          email: String(rData.email || ''),
+        };
+      });
+      const certAssignments = assignCertificateTypesToResponses(quiz, certInputs, formFields);
+
       for (const rDoc of respSnap.docs) {
         const comp = computedByRespId.get(rDoc.id);
         if (!comp) continue;
         const rank = allScores.filter((s) => s > comp.score).length + 1;
         const currentRank = Number(rDoc.data().rank ?? 0);
+        const nextTypeId = certAssignments[rDoc.id] || '';
+        const currentTypeId =
+          typeof rDoc.data().certificateTypeId === 'string'
+            ? rDoc.data().certificateTypeId
+            : '';
 
         if (comp.needsGradeUpdate) {
           ops.push((b) =>
@@ -2160,12 +2308,14 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
               rank,
               graded: true,
               attemptNumber: comp.attemptNumber,
+              ...(nextTypeId || currentTypeId ? { certificateTypeId: nextTypeId } : {}),
             })
           );
-        } else if (currentRank !== rank) {
+        } else if (currentRank !== rank || currentTypeId !== nextTypeId) {
           ops.push((b) =>
             b.update(rDoc.ref, {
               rank,
+              ...(nextTypeId !== currentTypeId ? { certificateTypeId: nextTypeId } : {}),
             })
           );
         }
@@ -2196,6 +2346,126 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
 
   inFlightGrading.set(quizId, task);
   return task;
+}
+
+export async function generateCertificatesForQuiz(quizId: string): Promise<{
+  total: number;
+  eligibleCount: number;
+  countsByType: Record<string, number>;
+}> {
+  const path = `quizzes/${quizId}/responses`;
+  try {
+    await gradePendingResponsesForQuiz(quizId);
+
+    const [quizSnap, ffSnap, respSnap] = await Promise.all([
+      getDoc(doc(db, 'quizzes', quizId)),
+      getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
+      getDocs(query(collection(db, 'quizzes', quizId, 'responses'), orderBy('submittedAt', 'asc'))),
+    ]);
+
+    if (!quizSnap.exists()) {
+      throw new Error('Quiz not found.');
+    }
+
+    const quiz = mapQuizDoc(quizSnap.id, quizSnap.data());
+    const formFields: FormFieldDoc[] = ffSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        key: String(data.key || d.id),
+        label: String(data.label || ''),
+        type: data.type,
+        required: Boolean(data.required),
+        enabled: Boolean(data.enabled),
+        position: Number(data.position ?? 0),
+        options: Array.isArray(data.options) ? data.options.map(String) : [],
+        isDefault: Boolean(data.isDefault),
+      };
+    });
+
+    const respItems = respSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        ref: d.ref,
+        id: d.id,
+        score: Number(data.score ?? 0),
+        totalPoints: Number(data.totalPoints ?? 0),
+        percentage: Number(data.percentage ?? 0),
+        passed: Boolean(data.passed),
+        rank: Number(data.rank ?? 0),
+        respondentDetails: (data.respondentDetails as Record<string, string>) || {},
+        email: String(data.email || ''),
+        currentTypeId:
+          typeof data.certificateTypeId === 'string' ? data.certificateTypeId : '',
+      };
+    });
+
+    const allScores = respItems.map((r) => r.score);
+    const rankedInputs = respItems.map((r) => ({
+      ...r,
+      rank: allScores.filter((s) => s > r.score).length + 1,
+    }));
+
+    const assignments = assignCertificateTypesToResponses(quiz, rankedInputs, formFields);
+    const countsByType: Record<string, number> = {};
+    let eligibleCount = 0;
+    const hasTypes = (quiz.certificateTypes || []).length > 0;
+
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const item of rankedInputs) {
+      const nextTypeId = assignments[item.id] || '';
+      if (nextTypeId) {
+        countsByType[nextTypeId] = (countsByType[nextTypeId] || 0) + 1;
+        eligibleCount += 1;
+      } else if (
+        !hasTypes &&
+        quiz.certificateEnabled &&
+        ((quiz.certificateRule || 'passed') === 'everyone' || item.passed)
+      ) {
+        eligibleCount += 1;
+      }
+
+      if (item.rank !== respItems.find((r) => r.id === item.id)?.rank || item.currentTypeId !== nextTypeId) {
+        ops.push((b) =>
+          b.update(item.ref, {
+            rank: item.rank,
+            certificateTypeId: nextTypeId,
+          })
+        );
+      }
+    }
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + 400)) {
+        op(batch);
+      }
+      await batch.commit();
+    }
+
+    return {
+      total: respItems.length,
+      eligibleCount,
+      countsByType,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function setQuizCertificatesReleased(
+  quizId: string,
+  released: boolean
+): Promise<void> {
+  const path = `quizzes/${quizId}`;
+  try {
+    await updateDoc(doc(db, 'quizzes', quizId), {
+      certificatesReleased: Boolean(released),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
 }
 
 export function gradePreviewLocally(

@@ -154,7 +154,7 @@ export async function createCompressedImageDataUrl(
   maxWidth: number
 ): Promise<string> {
   const { blob } = await compressAndResizeImage(file, {
-    maxWidth: Math.min(maxWidth, 1000),
+    maxWidth: Math.min(maxWidth, 1600),
     targetMaxBytes: MAX_COMPRESSED_DATA_BYTES,
   });
   if (blob.size > MAX_COMPRESSED_DATA_BYTES) {

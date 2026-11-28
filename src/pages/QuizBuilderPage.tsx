@@ -6,10 +6,14 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  Award,
   Bold,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Italic,
@@ -19,10 +23,15 @@ import {
   Rocket,
   RotateCcw,
   Save,
+  ScanSearch,
   Share2,
   Star,
   Trash2,
 } from 'lucide-react';
+import {
+  CertificateInteractiveTarget,
+  CertificatePreview,
+} from '../components/CertificatePreview';
 import { CircularColorField } from '../components/ColorWheelPicker';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { ArtworkUrlField, ImageFieldControl } from '../components/ImageFieldControl';
@@ -48,6 +57,15 @@ import {
   updateQuizStatus,
 } from '../firebase/quizService';
 import {
+  CertificateBackgroundType,
+  CertificateCornerStyle,
+  CertificateDesign,
+  CertificateElement,
+  CertificateElementType,
+  CertificateNamePosition,
+  CertificateRule,
+  CertificateType,
+  CertificateTypeRuleKind,
   EditableQuestion,
   FeedbackConfig,
   FeedbackQuestionDoc,
@@ -63,6 +81,22 @@ import {
   QuizTheme,
 } from '../types/quiz';
 import { selectGradientForStep } from '../utils/artBackground';
+import {
+  CERTIFICATE_ELEMENT_CATALOG,
+  DEFAULT_CERTIFICATE_DESIGN,
+  DEFAULT_CERTIFICATE_NAME_POS,
+  buildDefaultCertificateElements,
+  createDefaultCertificateElement,
+  describeCertificateRule,
+  detectCertificateNameLine,
+  downloadCertificatePdf,
+  formatCertificateDate,
+  generateCertificateId,
+  sanitizeCertificateDesign,
+  sanitizeCertificateElements,
+  sanitizeCertificateNamePos,
+  sanitizeCertificateTypes,
+} from '../utils/certificate';
 import { generateId, hashAccessCode } from '../utils/crypto';
 import {
   fromDateTimeLocalValue,
@@ -84,13 +118,21 @@ import {
   slugifyTitle,
 } from '../utils/slug';
 
-type BuilderTab = 'details' | 'questions' | 'formFields' | 'theme' | 'feedback' | 'settings';
+type BuilderTab =
+  | 'details'
+  | 'questions'
+  | 'formFields'
+  | 'theme'
+  | 'certificate'
+  | 'feedback'
+  | 'settings';
 type EditableOrganiser = QuizOrganiser & { localId: string };
 const VALID_TABS: BuilderTab[] = [
   'details',
   'questions',
   'formFields',
   'theme',
+  'certificate',
   'feedback',
   'settings',
 ];
@@ -204,6 +246,30 @@ export const QuizBuilderPage: React.FC = () => {
   const [tabSwitchTracking, setTabSwitchTracking] = useState(false);
   const [theme, setTheme] = useState<QuizTheme>(DEFAULT_THEME);
   const [feedbackConfig, setFeedbackConfig] = useState<FeedbackConfig>(DEFAULT_FEEDBACK_CONFIG);
+  const [certificateEnabled, setCertificateEnabled] = useState(false);
+  const [certificateRule, setCertificateRule] = useState<CertificateRule>('passed');
+  const [certificateDesign, setCertificateDesign] = useState<CertificateDesign>(
+    DEFAULT_CERTIFICATE_DESIGN
+  );
+  const [certificateTemplateUrl, setCertificateTemplateUrl] = useState('');
+  const [certificateNamePos, setCertificateNamePos] = useState<CertificateNamePosition>(
+    DEFAULT_CERTIFICATE_NAME_POS
+  );
+  const [certificateElements, setCertificateElements] = useState<CertificateElement[]>([]);
+  const [certificateTypes, setCertificateTypes] = useState<CertificateType[]>([]);
+  const [certificatesReleased, setCertificatesReleased] = useState(true);
+  const [selectedCertTypeId, setSelectedCertTypeId] = useState<string | null>(null);
+  const [selectedCertElementId, setSelectedCertElementId] = useState<string | null>(null);
+  const [detectingNameLine, setDetectingNameLine] = useState(false);
+  const [lineDetectStatus, setLineDetectStatus] = useState<{
+    type: 'found' | 'not_found' | 'cors' | 'info';
+    message: string;
+  } | null>(null);
+  const [sampleCertName, setSampleCertName] = useState('Aarav Sharma');
+  const [sampleCertRank, setSampleCertRank] = useState('#1');
+  const [activeCertTarget, setActiveCertTarget] = useState<CertificateInteractiveTarget>('name');
+  const [downloadingSampleCert, setDownloadingSampleCert] = useState(false);
+  const [sampleCertNotice, setSampleCertNotice] = useState<string | null>(null);
 
   const [questions, setQuestions] = useState<EditableQuestion[]>([]);
   const [formFields, setFormFields] = useState<FormFieldDoc[]>([]);
@@ -356,6 +422,35 @@ export const QuizBuilderPage: React.FC = () => {
         setTabSwitchTracking(data.quiz.tabSwitchTracking);
         setTheme(data.quiz.theme);
         setFeedbackConfig(data.quiz.feedbackConfig || DEFAULT_FEEDBACK_CONFIG);
+        setCertificateEnabled(Boolean(data.quiz.certificateEnabled));
+        setCertificateRule(data.quiz.certificateRule === 'everyone' ? 'everyone' : 'passed');
+        const loadedDesign = sanitizeCertificateDesign(data.quiz.certificateDesign);
+        const loadedTemplateUrl = (
+          data.quiz.certificateTemplateUrl ||
+          (loadedDesign.designMode === 'template' ? loadedDesign.templateImageUrl : '') ||
+          ''
+        ).trim();
+        setCertificateDesign(loadedDesign);
+        setCertificateTemplateUrl(loadedTemplateUrl);
+        setCertificateNamePos(
+          data.quiz.certificateNamePos
+            ? sanitizeCertificateNamePos(data.quiz.certificateNamePos)
+            : DEFAULT_CERTIFICATE_NAME_POS
+        );
+        const loadedElements = sanitizeCertificateElements(data.quiz.certificateElements);
+        const loadedTypes = sanitizeCertificateTypes(data.quiz.certificateTypes);
+        const hasTopNRules = loadedTypes.some((t) => t.rule.kind === 'top_n');
+        setCertificateElements(loadedElements);
+        setCertificateTypes(loadedTypes);
+        setSelectedCertTypeId(loadedTypes[0]?.id ?? null);
+        setSelectedCertElementId(
+          loadedTypes[0]?.elements?.[0]?.id ?? loadedElements[0]?.id ?? null
+        );
+        setCertificatesReleased(
+          data.quiz.certificatesReleased !== undefined
+            ? Boolean(data.quiz.certificatesReleased)
+            : !hasTopNRules
+        );
         setQuestions(data.questions);
         setFormFields(data.formFields);
         setFeedbackQuestions(data.feedbackQuestions || []);
@@ -381,6 +476,50 @@ export const QuizBuilderPage: React.FC = () => {
     setIsDirty(true);
     setSaveStatus('unsaved');
   }, []);
+
+  const runTemplateLineDetection = useCallback(
+    async (imageUrl: string) => {
+      const clean = imageUrl.trim();
+      if (!clean || !isSafeImageSource(clean)) {
+        setLineDetectStatus(null);
+        return;
+      }
+      setDetectingNameLine(true);
+      try {
+        const res = await detectCertificateNameLine(clean);
+        if (res.found) {
+          setCertificateNamePos(res.pos);
+          setCertificateDesign((prev) => ({
+            ...prev,
+            namePosition: {
+              x: Math.round(res.pos.x),
+              y: Math.round(res.pos.y),
+            },
+          }));
+          setLineDetectStatus({
+            type: 'found',
+            message: `Name line detected automatically (${res.pos.x}% across, ${res.pos.y}% down, width ${res.pos.width}%). Check the red marker below or tap the image to adjust.`,
+          });
+          markDirty();
+        } else if (res.reason === 'cors') {
+          setLineDetectStatus({
+            type: 'cors',
+            message:
+              'Could not scan this external link for lines due to website CORS rules. Tap the small preview image once to place the name manually, or upload the PNG/JPG file directly.',
+          });
+        } else {
+          setLineDetectStatus({
+            type: 'not_found',
+            message:
+              'No horizontal name line was found. Tap anywhere on the small template preview below once to set where the student name should go.',
+          });
+        }
+      } finally {
+        setDetectingNameLine(false);
+      }
+    },
+    [markDirty]
+  );
 
   const performSave = useCallback(async () => {
     if (!quizId || !quizMeta || !user || isUploadingImages) return;
@@ -449,6 +588,14 @@ export const QuizBuilderPage: React.FC = () => {
           accessCodeHash,
           theme,
           feedbackConfig,
+          certificateEnabled,
+          certificateRule,
+          certificateDesign,
+          certificateTemplateUrl,
+          certificateNamePos,
+          certificateElements,
+          certificateTypes,
+          certificatesReleased,
           tabSwitchTracking,
         },
         effectiveQuestions,
@@ -500,6 +647,14 @@ export const QuizBuilderPage: React.FC = () => {
     accessCodeHash,
     theme,
     feedbackConfig,
+    certificateEnabled,
+    certificateRule,
+    certificateDesign,
+    certificateTemplateUrl,
+    certificateNamePos,
+    certificateElements,
+    certificateTypes,
+    certificatesReleased,
     tabSwitchTracking,
     questions,
     formFields,
@@ -712,8 +867,101 @@ export const QuizBuilderPage: React.FC = () => {
         });
       }
     });
+    const effectiveCertTemplate = (
+      certificateTemplateUrl ||
+      (certificateDesign.designMode === 'template' ? certificateDesign.templateImageUrl : '') ||
+      ''
+    ).trim();
+    if (effectiveCertTemplate && isGoogleSearchOrShareLink(effectiveCertTemplate)) {
+      issues.push({
+        message: `Certificate template image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'certificate',
+      });
+    } else if (effectiveCertTemplate && !isSafeImageSource(effectiveCertTemplate)) {
+      issues.push({
+        message: 'Certificate template image must be a valid http(s) URL or uploaded image.',
+        tab: 'certificate',
+      });
+    }
+    if (certificateDesign.logoUrl && isGoogleSearchOrShareLink(certificateDesign.logoUrl)) {
+      issues.push({
+        message: `Certificate logo image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'certificate',
+      });
+    } else if (certificateDesign.logoUrl && !isSafeImageSource(certificateDesign.logoUrl)) {
+      issues.push({
+        message: 'Certificate logo image must be a valid http(s) URL or uploaded image.',
+        tab: 'certificate',
+      });
+    }
+    if (certificateDesign.signatureUrl && isGoogleSearchOrShareLink(certificateDesign.signatureUrl)) {
+      issues.push({
+        message: `Certificate signature image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'certificate',
+      });
+    } else if (
+      certificateDesign.signatureUrl &&
+      !isSafeImageSource(certificateDesign.signatureUrl)
+    ) {
+      issues.push({
+        message: 'Certificate signature image must be a valid http(s) URL or uploaded image.',
+        tab: 'certificate',
+      });
+    }
+    if (
+      certificateDesign.backgroundType === 'image' &&
+      certificateDesign.backgroundImageUrl &&
+      isGoogleSearchOrShareLink(certificateDesign.backgroundImageUrl)
+    ) {
+      issues.push({
+        message: `Certificate background image: ${GOOGLE_SEARCH_LINK_ERROR}`,
+        tab: 'certificate',
+      });
+    } else if (
+      certificateDesign.backgroundType === 'image' &&
+      certificateDesign.backgroundImageUrl &&
+      !isSafeImageSource(certificateDesign.backgroundImageUrl)
+    ) {
+      issues.push({
+        message: 'Certificate background image must be a valid http(s) URL or uploaded image.',
+        tab: 'certificate',
+      });
+    }
+    certificateTypes.forEach((ct, idx) => {
+      const typeLabel = ct.name.trim() || `Certificate Type ${idx + 1}`;
+      const ctTemplate = (ct.templateUrl || '').trim();
+      if (ctTemplate && isGoogleSearchOrShareLink(ctTemplate)) {
+        issues.push({
+          message: `${typeLabel} template: ${GOOGLE_SEARCH_LINK_ERROR}`,
+          tab: 'certificate',
+        });
+      } else if (ctTemplate && !isSafeImageSource(ctTemplate)) {
+        issues.push({
+          message: `${typeLabel} template must be a valid http(s) URL or uploaded image.`,
+          tab: 'certificate',
+        });
+      }
+      if (certificateEnabled && ct.rule.kind === 'field_match' && !(ct.rule.fieldValue || '').trim()) {
+        issues.push({
+          message: `${typeLabel}: enter a value to match for the respondent field rule.`,
+          tab: 'certificate',
+        });
+      }
+    });
     return issues;
-  }, [title, questions, theme, feedbackConfig.enabled, feedbackQuestions, whatsappGroupUrl, organisers]);
+  }, [
+    title,
+    questions,
+    theme,
+    feedbackConfig.enabled,
+    feedbackQuestions,
+    whatsappGroupUrl,
+    organisers,
+    certificateEnabled,
+    certificateDesign,
+    certificateTemplateUrl,
+    certificateTypes,
+  ]);
 
   const validationErrors = useMemo(
     () => validationIssues.map((issue) => issue.message),
@@ -1343,6 +1591,7 @@ export const QuizBuilderPage: React.FC = () => {
               { id: 'questions', label: `Questions (${questions.length})` },
               { id: 'formFields', label: 'Form Fields' },
               { id: 'theme', label: 'Theme' },
+              { id: 'certificate', label: 'Certificate' },
               { id: 'feedback', label: `Feedback (${feedbackQuestions.length})` },
               { id: 'settings', label: 'Settings' },
             ] as const
@@ -2565,6 +2814,89 @@ export const QuizBuilderPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Section 4b: Certificates */}
+            <div className="ql-card p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Certificates
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Automatically generate an A4 landscape PDF certificate when a student qualifies.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('certificate')}
+                  className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  Customize Certificate
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-slate-200/80 dark:border-slate-800/80">
+                <SettingsSwitchRow
+                  id="setting-offer-certificate"
+                  label="Offer certificate"
+                  help="Generate and show a downloadable certificate on the student result screen."
+                  checked={certificateEnabled}
+                  onChange={(checked) => {
+                    setCertificateEnabled(checked);
+                    markDirty();
+                  }}
+                />
+                {certificateEnabled && (
+                  <div className="py-4 space-y-2">
+                    <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
+                      Who receives a certificate
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          {
+                            id: 'passed',
+                            label: 'Only passed students',
+                            desc: `Requires at least ${passPercent}% to earn the certificate.`,
+                          },
+                          {
+                            id: 'everyone',
+                            label: 'Everyone who submits',
+                            desc: 'Issued immediately to all respondents after submission.',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = certificateRule === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setCertificateRule(opt.id);
+                              markDirty();
+                            }}
+                            aria-pressed={selected}
+                            className={`text-left p-3 rounded-xl border transition-colors ${
+                              selected
+                                ? 'border-blue-600 dark:border-blue-400 bg-blue-50/70 dark:bg-blue-950/35'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <span className="block text-xs font-semibold text-slate-900 dark:text-white">
+                              {opt.label}
+                            </span>
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              {opt.desc}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Section 5: Messages */}
             <div className="ql-card p-5 sm:p-6 space-y-5">
               <div>
@@ -3723,6 +4055,1832 @@ export const QuizBuilderPage: React.FC = () => {
             </div>
           </section>
         )}
+
+        {/* TAB 5b: CERTIFICATE DESIGNER */}
+        {activeTab === 'certificate' && (() => {
+          const activeCertType =
+            certificateTypes.find((t) => t.id === selectedCertTypeId) ||
+            certificateTypes[0] ||
+            null;
+          const activeElements = activeCertType
+            ? sanitizeCertificateElements(activeCertType.elements)
+            : certificateElements;
+          const activeTemplateUrl = activeCertType
+            ? activeCertType.designMode === 'template'
+              ? (activeCertType.templateUrl || '').trim()
+              : ''
+            : certificateTemplateUrl.trim();
+          const activeNamePos = activeCertType?.namePos
+            ? sanitizeCertificateNamePos(activeCertType.namePos)
+            : certificateNamePos;
+          const activeDesign = activeCertType?.design
+            ? sanitizeCertificateDesign({
+                ...certificateDesign,
+                ...activeCertType.design,
+                organiserName:
+                  activeCertType.design.organiserName || certificateDesign.organiserName,
+                signatureUrl:
+                  activeCertType.design.signatureUrl || certificateDesign.signatureUrl,
+                logoUrl: activeCertType.design.logoUrl || certificateDesign.logoUrl,
+              })
+            : certificateDesign;
+          const selectedElement =
+            activeElements.find((el) => el.id === selectedCertElementId) ||
+            activeElements[0] ||
+            null;
+          const hasEveryoneBeforeOtherRule = certificateTypes.some(
+            (ct, idx) => ct.rule.kind === 'everyone' && idx < certificateTypes.length - 1
+          );
+          const hasAnyTopNRule = certificateTypes.some((ct) => ct.rule.kind === 'top_n');
+          const enabledFormFieldOptions = formFields.filter((f) => f.enabled);
+
+          const updateActiveElements = (
+            updater: (prev: CertificateElement[]) => CertificateElement[]
+          ) => {
+            if (activeCertType) {
+              const nextEls = updater(activeElements);
+              setCertificateTypes((prev) =>
+                prev.map((ct) =>
+                  ct.id === activeCertType.id ? { ...ct, elements: nextEls } : ct
+                )
+              );
+              if (certificateTypes[0]?.id === activeCertType.id) {
+                setCertificateElements(nextEls);
+              }
+            } else {
+              setCertificateElements((prev) => updater(prev));
+            }
+            markDirty();
+          };
+
+          const updateActiveCertType = (updater: (ct: CertificateType) => CertificateType) => {
+            if (!activeCertType) return;
+            setCertificateTypes((prev) =>
+              prev.map((ct) => (ct.id === activeCertType.id ? updater(ct) : ct))
+            );
+            markDirty();
+          };
+
+          const handleAddElement = (elType: CertificateElementType) => {
+            const newEl = createDefaultCertificateElement(
+              elType,
+              generateId('cel')
+            );
+            updateActiveElements((prev) => [...prev, newEl]);
+            setSelectedCertElementId(newEl.id);
+          };
+
+          const handleAddCertificateType = () => {
+            const newId = generateId('ct');
+            const newType: CertificateType = {
+              id: newId,
+              name:
+                certificateTypes.length === 0
+                  ? 'Certificate of Outstanding Performance'
+                  : `Certificate Type ${certificateTypes.length + 1}`,
+              designMode: 'elements',
+              elements: buildDefaultCertificateElements(
+                'custom',
+                certificateTypes.length === 0
+                  ? 'Certificate of Outstanding Performance'
+                  : 'Certificate of Achievement'
+              ),
+              rule:
+                certificateTypes.length === 0
+                  ? { kind: 'top_n', value: 10 }
+                  : { kind: 'everyone' },
+            };
+            setCertificateTypes((prev) => [...prev, newType]);
+            setSelectedCertTypeId(newId);
+            setSelectedCertElementId(newType.elements[0]?.id ?? null);
+            if (certificateTypes.length === 0) {
+              setCertificateElements(newType.elements);
+              setCertificatesReleased(false);
+            }
+            markDirty();
+          };
+
+          const handleLoadTop10Preset = () => {
+            const outstandingId = generateId('ct');
+            const participationId = generateId('ct');
+            const outstandingElements = buildDefaultCertificateElements(
+              'custom',
+              'Certificate of Outstanding Performance'
+            );
+            outstandingElements.push(
+              createDefaultCertificateElement('rank', generateId('cel'), {
+                x: 50,
+                y: 69,
+                fontSize: 18,
+                color: '#9A6B21',
+              })
+            );
+            const participationElements = buildDefaultCertificateElements(
+              'custom',
+              'Certificate of Participation'
+            );
+
+            const presetTypes: CertificateType[] = [
+              {
+                id: outstandingId,
+                name: 'Certificate of Outstanding Performance',
+                designMode: 'elements',
+                elements: outstandingElements,
+                rule: { kind: 'top_n', value: 10 },
+              },
+              {
+                id: participationId,
+                name: 'Certificate of Participation',
+                designMode: 'elements',
+                elements: participationElements,
+                rule: { kind: 'everyone' },
+              },
+            ];
+            setCertificateEnabled(true);
+            setCertificateTypes(presetTypes);
+            setCertificateElements(outstandingElements);
+            setSelectedCertTypeId(outstandingId);
+            setSelectedCertElementId(outstandingElements[0]?.id ?? null);
+            setCertificatesReleased(false);
+            markDirty();
+          };
+
+          const detectForUrl = async (url: string, targetTypeId?: string) => {
+            const clean = url.trim();
+            if (!clean || !isSafeImageSource(clean)) {
+              setLineDetectStatus(null);
+              return;
+            }
+            setDetectingNameLine(true);
+            try {
+              const res = await detectCertificateNameLine(clean);
+              if (res.found) {
+                if (targetTypeId) {
+                  setCertificateTypes((prev) =>
+                    prev.map((ct) =>
+                      ct.id === targetTypeId
+                        ? {
+                            ...ct,
+                            namePos: res.pos,
+                            elements: ct.elements.map((el) =>
+                              el.type === 'student_name'
+                                ? {
+                                    ...el,
+                                    x: res.pos.x,
+                                    y: Math.max(8, Math.round((res.pos.y - 2) * 10) / 10),
+                                    width: res.pos.width,
+                                  }
+                                : el
+                            ),
+                          }
+                        : ct
+                    )
+                  );
+                } else {
+                  setCertificateNamePos(res.pos);
+                  setCertificateDesign((prev) => ({
+                    ...prev,
+                    namePosition: {
+                      x: Math.round(res.pos.x),
+                      y: Math.round(res.pos.y),
+                    },
+                  }));
+                }
+                setLineDetectStatus({
+                  type: 'found',
+                  message: `Name line detected automatically (${res.pos.x}% across, ${res.pos.y}% down, width ${res.pos.width}%). Check the red marker or tap the image to adjust.`,
+                });
+                markDirty();
+              } else if (res.reason === 'cors') {
+                setLineDetectStatus({
+                  type: 'cors',
+                  message:
+                    'Could not scan this external link for lines due to website CORS rules. Tap the small preview image once to place the name manually, or upload the PNG/JPG file directly.',
+                });
+              } else {
+                setLineDetectStatus({
+                  type: 'not_found',
+                  message:
+                    'No horizontal name line was found. Tap anywhere on the small template preview below once to set where the student name should go.',
+                });
+              }
+            } finally {
+              setDetectingNameLine(false);
+            }
+          };
+
+          const sampleData = {
+            studentName: sampleCertName.trim() || 'Aarav Sharma',
+            quizTitle: title.trim() || 'Sample Assessment',
+            scoreText: '18 / 20',
+            percentText: '90%',
+            rankText: sampleCertRank,
+            dateText: formatCertificateDate(new Date()),
+            certificateId: generateCertificateId(quizId || 'preview', 'sample-1'),
+            organiserName: activeDesign.organiserName,
+          };
+
+          return (
+          <section
+            key="tab-certificate"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ql-page-enter"
+          >
+            {/* Left Controls */}
+            <div className="lg:col-span-6 space-y-5">
+              {/* Activation & Release Settings */}
+              <div className="ql-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Award className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+                      <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                        Certificate Settings
+                      </h2>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Build custom certificate layouts with the Element Picker and rule-based
+                      certificate types.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCertificateDesign(DEFAULT_CERTIFICATE_DESIGN);
+                      setCertificateTemplateUrl('');
+                      setCertificateNamePos(DEFAULT_CERTIFICATE_NAME_POS);
+                      setCertificateElements([]);
+                      setCertificateTypes([]);
+                      setSelectedCertTypeId(null);
+                      setSelectedCertElementId(null);
+                      setCertificatesReleased(true);
+                      setLineDetectStatus(null);
+                      markDirty();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset all
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-slate-200/80 dark:border-slate-800/80">
+                  <SettingsSwitchRow
+                    id="cert-offer-switch"
+                    label="Offer certificate"
+                    help="Automatically award matching certificates when students submit and qualify."
+                    checked={certificateEnabled}
+                    onChange={(checked) => {
+                      setCertificateEnabled(checked);
+                      markDirty();
+                    }}
+                  />
+
+                  <SettingsSwitchRow
+                    id="cert-release-switch"
+                    label="Release certificates"
+                    help="Allow qualifying students to download certificates from their result screen. Keep off until you grade and issue final Top N ranks."
+                    checked={certificatesReleased}
+                    note={
+                      hasAnyTopNRule && !certificatesReleased
+                        ? 'Held until you click "Generate certificates" on the Responses page and turn Release certificates on.'
+                        : undefined
+                    }
+                    onChange={(checked) => {
+                      setCertificatesReleased(checked);
+                      markDirty();
+                    }}
+                  />
+
+                  {certificateTypes.length === 0 && (
+                    <div className="py-4 space-y-2">
+                      <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Default qualification rule (add Certificate Types below for Top N &amp;
+                        multi-tier rules)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: 'passed', label: 'Only passed students' },
+                            { id: 'everyone', label: 'Everyone who submits' },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = certificateRule === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setCertificateRule(opt.id);
+                                markDirty();
+                              }}
+                              aria-pressed={selected}
+                              className={`py-2.5 px-3 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors ${
+                                selected
+                                  ? 'ql-btn-primary !rounded-lg'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Certificate Types & Priority Rules */}
+              <div className="ql-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Certificate Types &amp; Rules
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Checked top-to-bottom. First matching type wins; students matching none get
+                      no certificate.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleLoadTop10Preset}
+                      className="px-2.5 py-1.5 text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950"
+                    >
+                      Top 10 + Everyone Preset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddCertificateType}
+                      className="ql-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Type
+                    </button>
+                  </div>
+                </div>
+
+                {hasEveryoneBeforeOtherRule && (
+                  <p className="text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
+                    Warning: An &ldquo;Everyone who submits&rdquo; rule sits above another rule, so
+                    it will match every student first. Move specific rules (like Top 10) above
+                    &ldquo;Everyone&rdquo;.
+                  </p>
+                )}
+
+                {certificateTypes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                    <p>
+                      No certificate types added yet. Add types to award different certificates
+                      (e.g., Top 10 Outstanding + Everyone Participation, or Class = BCA).
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {certificateTypes.map((ct, idx) => {
+                      const isSelected = activeCertType?.id === ct.id;
+                      return (
+                        <div
+                          key={ct.id}
+                          onClick={() => {
+                            setSelectedCertTypeId(ct.id);
+                            setSelectedCertElementId(ct.elements[0]?.id ?? null);
+                          }}
+                          className={`rounded-xl border p-3 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'border-blue-500 dark:border-blue-400 bg-blue-50/40 dark:bg-blue-950/25'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                #{idx + 1}
+                              </span>
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                {ct.name}
+                              </p>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              Rule: {describeCertificateRule(ct.rule, enabledFormFieldOptions)} ·{' '}
+                              {ct.designMode === 'template' ? 'Template' : `${ct.elements.length} elements`}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Move ${ct.name} up`}
+                              disabled={idx === 0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCertificateTypes((prev) => {
+                                  const next = [...prev];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  return next;
+                                });
+                                markDirty();
+                              }}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Move ${ct.name} down`}
+                              disabled={idx === certificateTypes.length - 1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCertificateTypes((prev) => {
+                                  const next = [...prev];
+                                  [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                  return next;
+                                });
+                                markDirty();
+                              }}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${ct.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const remaining = certificateTypes.filter((t) => t.id !== ct.id);
+                                setCertificateTypes(remaining);
+                                if (selectedCertTypeId === ct.id) {
+                                  setSelectedCertTypeId(remaining[0]?.id ?? null);
+                                  setSelectedCertElementId(
+                                    remaining[0]?.elements?.[0]?.id ?? null
+                                  );
+                                }
+                                markDirty();
+                              }}
+                              className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeCertType && (
+                  <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="cert-type-name"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Type Name
+                        </label>
+                        <input
+                          id="cert-type-name"
+                          type="text"
+                          maxLength={120}
+                          value={activeCertType.name}
+                          onChange={(e) =>
+                            updateActiveCertType((ct) => ({ ...ct, name: e.target.value }))
+                          }
+                          className={smallInputClass}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="cert-type-rule-kind"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Qualification Rule
+                        </label>
+                        <select
+                          id="cert-type-rule-kind"
+                          value={activeCertType.rule.kind}
+                          onChange={(e) => {
+                            const nextKind = e.target.value as CertificateTypeRuleKind;
+                            updateActiveCertType((ct) => ({
+                              ...ct,
+                              rule:
+                                nextKind === 'min_score'
+                                  ? { kind: 'min_score', value: ct.rule.value ?? 10 }
+                                  : nextKind === 'min_percent'
+                                  ? { kind: 'min_percent', value: ct.rule.value ?? 75 }
+                                  : nextKind === 'top_n'
+                                  ? { kind: 'top_n', value: ct.rule.value ?? 10 }
+                                  : nextKind === 'field_match'
+                                  ? {
+                                      kind: 'field_match',
+                                      fieldKey:
+                                        ct.rule.fieldKey ||
+                                        enabledFormFieldOptions.find((f) => f.key !== 'email')
+                                          ?.key ||
+                                        'class',
+                                      fieldValue: ct.rule.fieldValue || '',
+                                    }
+                                  : { kind: nextKind },
+                            }));
+                            if (nextKind === 'top_n') {
+                              setCertificatesReleased(false);
+                            }
+                          }}
+                          className={smallInputClass}
+                        >
+                          <option value="everyone">Everyone who submits</option>
+                          <option value="passed">Passed students only</option>
+                          <option value="min_score">Score at least</option>
+                          <option value="min_percent">Percentage at least (%)</option>
+                          <option value="top_n">Top N by rank (e.g. Top 10)</option>
+                          <option value="field_match">Respondent field match</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {(activeCertType.rule.kind === 'min_score' ||
+                      activeCertType.rule.kind === 'min_percent' ||
+                      activeCertType.rule.kind === 'top_n') && (
+                      <div>
+                        <label
+                          htmlFor="cert-type-rule-value"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          {activeCertType.rule.kind === 'top_n'
+                            ? 'Top N ranks (e.g. 10 for rank 1 to 10)'
+                            : activeCertType.rule.kind === 'min_percent'
+                            ? 'Minimum percentage (%)'
+                            : 'Minimum score'}
+                        </label>
+                        <input
+                          id="cert-type-rule-value"
+                          type="number"
+                          min={activeCertType.rule.kind === 'top_n' ? 1 : 0}
+                          max={activeCertType.rule.kind === 'min_percent' ? 100 : 10000}
+                          value={activeCertType.rule.value ?? 10}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            updateActiveCertType((ct) => ({
+                              ...ct,
+                              rule: {
+                                ...ct.rule,
+                                value: Number.isFinite(val) ? val : 0,
+                              },
+                            }));
+                          }}
+                          className={smallInputClass}
+                        />
+                      </div>
+                    )}
+
+                    {activeCertType.rule.kind === 'field_match' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="cert-type-field-key"
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            Respondent field
+                          </label>
+                          <select
+                            id="cert-type-field-key"
+                            value={activeCertType.rule.fieldKey || 'class'}
+                            onChange={(e) =>
+                              updateActiveCertType((ct) => ({
+                                ...ct,
+                                rule: { ...ct.rule, fieldKey: e.target.value },
+                              }))
+                            }
+                            className={smallInputClass}
+                          >
+                            {formFields.map((ff) => (
+                              <option key={ff.id} value={ff.key}>
+                                {ff.label} ({ff.key})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="cert-type-field-val"
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            Equals value (case-insensitive)
+                          </label>
+                          <input
+                            id="cert-type-field-val"
+                            type="text"
+                            maxLength={160}
+                            value={activeCertType.rule.fieldValue || ''}
+                            placeholder="e.g. BCA"
+                            onChange={(e) =>
+                              updateActiveCertType((ct) => ({
+                                ...ct,
+                                rule: { ...ct.rule, fieldValue: e.target.value },
+                              }))
+                            }
+                            className={smallInputClass}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                        Design Source for &ldquo;{activeCertType.name}&rdquo;
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: 'elements', label: 'Built-in + Elements' },
+                            { id: 'template', label: 'Uploaded Template' },
+                          ] as const
+                        ).map((modeOpt) => {
+                          const selected =
+                            modeOpt.id === 'template'
+                              ? activeCertType.designMode === 'template'
+                              : activeCertType.designMode !== 'template';
+                          return (
+                            <button
+                              key={modeOpt.id}
+                              type="button"
+                              onClick={() =>
+                                updateActiveCertType((ct) => ({
+                                  ...ct,
+                                  designMode: modeOpt.id,
+                                }))
+                              }
+                              aria-pressed={selected}
+                              className={`py-2 px-3 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                                selected
+                                  ? 'ql-btn-primary !rounded-lg'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {modeOpt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Element Picker */}
+              <div className="ql-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Element Picker
+                      {activeCertType ? ` · ${activeCertType.name}` : ''}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Add, remove, style, and position any elements on the certificate. Drag directly
+                      on the preview or use the controls below.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const starter = buildDefaultCertificateElements(
+                          activeTemplateUrl ? 'template' : 'custom',
+                          activeCertType?.name || certificateDesign.titleText
+                        );
+                        updateActiveElements(() => starter);
+                        setSelectedCertElementId(starter[0]?.id ?? null);
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                    >
+                      Starter layout
+                    </button>
+                    {activeElements.length > 0 && !activeCertType && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateActiveElements(() => []);
+                          setSelectedCertElementId(null);
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                      >
+                        Classic mode
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Add element
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CERTIFICATE_ELEMENT_CATALOG.map((item) => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => handleAddElement(item.type)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {activeElements.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
+                    <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Placed elements ({activeElements.length})
+                    </span>
+                    <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                      {activeElements.map((el) => {
+                        const catalogSpec = CERTIFICATE_ELEMENT_CATALOG.find(
+                          (c) => c.type === el.type
+                        );
+                        const isSelected = selectedElement?.id === el.id;
+                        return (
+                          <div
+                            key={el.id}
+                            onClick={() => setSelectedCertElementId(el.id)}
+                            className={`rounded-lg px-3 py-2 border flex items-center justify-between gap-2 cursor-pointer text-xs ${
+                              isSelected
+                                ? 'border-blue-500 dark:border-blue-400 bg-blue-50/50 dark:bg-blue-950/30'
+                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {catalogSpec?.label || el.type}
+                              </span>
+                              {el.type === 'custom_text' && el.text && (
+                                <span className="ml-2 text-slate-500 dark:text-slate-400 truncate">
+                                  &ldquo;{el.text}&rdquo;
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                                {Math.round(el.x)}%, {Math.round(el.y)}%
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${catalogSpec?.label || el.type}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const next = activeElements.filter((item) => item.id !== el.id);
+                                  updateActiveElements(() => next);
+                                  if (selectedCertElementId === el.id) {
+                                    setSelectedCertElementId(next[0]?.id ?? null);
+                                  }
+                                }}
+                                className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedElement && (
+                  <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                        Edit Selected:{' '}
+                        {CERTIFICATE_ELEMENT_CATALOG.find((c) => c.type === selectedElement.type)
+                          ?.label || selectedElement.type}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Nudge selected element left"
+                          onClick={() =>
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, x: Math.max(5, Math.round((item.x - 1) * 10) / 10) }
+                                  : item
+                              )
+                            )
+                          }
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        >
+                          <ArrowLeft className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Nudge selected element up"
+                          onClick={() =>
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, y: Math.max(5, Math.round((item.y - 1) * 10) / 10) }
+                                  : item
+                              )
+                            )
+                          }
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Nudge selected element down"
+                          onClick={() =>
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, y: Math.min(95, Math.round((item.y + 1) * 10) / 10) }
+                                  : item
+                              )
+                            )
+                          }
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Nudge selected element right"
+                          onClick={() =>
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, x: Math.min(95, Math.round((item.x + 1) * 10) / 10) }
+                                  : item
+                              )
+                            )
+                          }
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        >
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {(selectedElement.type === 'custom_text' ||
+                      selectedElement.type === 'organiser_name') && (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="cert-el-text"
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                          >
+                            {selectedElement.type === 'organiser_name'
+                              ? 'Organiser override text (optional)'
+                              : 'Text content'}
+                          </label>
+                          {selectedElement.type === 'custom_text' && (
+                            <div className="flex flex-wrap gap-1">
+                              {[
+                                '{name}',
+                                '{quiz}',
+                                '{score}',
+                                '{percent}',
+                                '{rank}',
+                                '{date}',
+                                '{id}',
+                                '{organiser}',
+                              ].map((token) => (
+                                <button
+                                  key={token}
+                                  type="button"
+                                  onClick={() =>
+                                    updateActiveElements((prev) =>
+                                      prev.map((item) =>
+                                        item.id === selectedElement.id
+                                          ? {
+                                              ...item,
+                                              text: item.text ? `${item.text} ${token}` : token,
+                                            }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded"
+                                >
+                                  {token}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <input
+                          id="cert-el-text"
+                          type="text"
+                          maxLength={400}
+                          value={selectedElement.text ?? ''}
+                          placeholder={
+                            selectedElement.type === 'organiser_name'
+                              ? activeDesign.organiserName || 'Uses Organiser name below'
+                              : 'Enter text...'
+                          }
+                          onChange={(e) =>
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, text: e.target.value }
+                                  : item
+                              )
+                            )
+                          }
+                          className={smallInputClass}
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label
+                          htmlFor="cert-el-x"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          X (%)
+                        </label>
+                        <input
+                          id="cert-el-x"
+                          type="number"
+                          min={5}
+                          max={95}
+                          step={0.5}
+                          value={selectedElement.x}
+                          onChange={(e) => {
+                            const val = Math.max(5, Math.min(95, Number(e.target.value) || 50));
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id ? { ...item, x: val } : item
+                              )
+                            );
+                          }}
+                          className={smallInputClass}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="cert-el-y"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Y (%)
+                        </label>
+                        <input
+                          id="cert-el-y"
+                          type="number"
+                          min={5}
+                          max={95}
+                          step={0.5}
+                          value={selectedElement.y}
+                          onChange={(e) => {
+                            const val = Math.max(5, Math.min(95, Number(e.target.value) || 50));
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id ? { ...item, y: val } : item
+                              )
+                            );
+                          }}
+                          className={smallInputClass}
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          Quick Position
+                        </span>
+                        <div className="grid grid-cols-6 gap-1">
+                          {(
+                            [
+                              { label: 'Top', apply: { y: 18 } },
+                              { label: 'Mid', apply: { y: 50 } },
+                              { label: 'Bot', apply: { y: 84 } },
+                              { label: 'L', apply: { x: 16, align: 'left' as QuizTextAlign } },
+                              { label: 'C', apply: { x: 50, align: 'center' as QuizTextAlign } },
+                              { label: 'R', apply: { x: 84, align: 'right' as QuizTextAlign } },
+                            ] as const
+                          ).map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                updateActiveElements((prev) =>
+                                  prev.map((item) =>
+                                    item.id === selectedElement.id
+                                      ? { ...item, ...preset.apply }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="py-2 text-[11px] font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                      <CircularColorField
+                        id="cert-el-color"
+                        label="Element Color"
+                        hexAriaLabel="Selected element color hex"
+                        value={selectedElement.color}
+                        onChange={(hex) =>
+                          updateActiveElements((prev) =>
+                            prev.map((item) =>
+                              item.id === selectedElement.id ? { ...item, color: hex } : item
+                            )
+                          )
+                        }
+                      />
+
+                      <div className="space-y-2">
+                        <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Style &amp; Alignment
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-pressed={selectedElement.bold}
+                            onClick={() =>
+                              updateActiveElements((prev) =>
+                                prev.map((item) =>
+                                  item.id === selectedElement.id
+                                    ? { ...item, bold: !item.bold }
+                                    : item
+                                )
+                              )
+                            }
+                            className={`px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                              selectedElement.bold
+                                ? 'ql-btn-primary !rounded-lg'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            <Bold className="w-3.5 h-3.5" />
+                            Bold
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={selectedElement.italic}
+                            onClick={() =>
+                              updateActiveElements((prev) =>
+                                prev.map((item) =>
+                                  item.id === selectedElement.id
+                                    ? { ...item, italic: !item.italic }
+                                    : item
+                                )
+                              )
+                            }
+                            className={`px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                              selectedElement.italic
+                                ? 'ql-btn-primary !rounded-lg'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            <Italic className="w-3.5 h-3.5" />
+                            Italic
+                          </button>
+                          {(['left', 'center', 'right'] as const).map((al) => {
+                            const Icon =
+                              al === 'left'
+                                ? AlignLeft
+                                : al === 'center'
+                                ? AlignCenter
+                                : AlignRight;
+                            const active = selectedElement.align === al;
+                            return (
+                              <button
+                                key={al}
+                                type="button"
+                                aria-label={`Align ${al}`}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  updateActiveElements((prev) =>
+                                    prev.map((item) =>
+                                      item.id === selectedElement.id ? { ...item, align: al } : item
+                                    )
+                                  )
+                                }
+                                className={`p-2 rounded-lg border ${
+                                  active
+                                    ? 'ql-btn-primary !rounded-lg'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 mb-1">
+                          <span>Font Size</span>
+                          <span className="font-mono tabular-nums">
+                            {selectedElement.fontSize}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={72}
+                          value={selectedElement.fontSize}
+                          onChange={(e) => {
+                            const nextSize = Number(e.target.value) || 20;
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id
+                                  ? { ...item, fontSize: nextSize }
+                                  : item
+                              )
+                            );
+                          }}
+                          className="w-full accent-slate-900 dark:accent-blue-400"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 mb-1">
+                          <span>Max Width</span>
+                          <span className="font-mono tabular-nums">
+                            {Math.round(selectedElement.width ?? 50)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={92}
+                          value={Math.round(selectedElement.width ?? 50)}
+                          onChange={(e) => {
+                            const nextW = Number(e.target.value) || 50;
+                            updateActiveElements((prev) =>
+                              prev.map((item) =>
+                                item.id === selectedElement.id ? { ...item, width: nextW } : item
+                              )
+                            );
+                          }}
+                          className="w-full accent-slate-900 dark:accent-blue-400"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Template Upload & Auto Line Detection */}
+              {(!activeCertType || activeCertType.designMode === 'template') && (
+              <div className="ql-card p-5 sm:p-6 space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Certificate Template {activeCertType ? `(${activeCertType.name})` : '(Optional)'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Upload a landscape PNG or JPG (resized up to 1600 px wide and saved inside the
+                    quiz).
+                  </p>
+                </div>
+
+                <ImageFieldControl
+                  id="cert-template-upload"
+                  label="Upload certificate template"
+                  value={activeTemplateUrl}
+                  onChange={(nextUrl) => {
+                    const clean = nextUrl.trim();
+                    if (activeCertType) {
+                      updateActiveCertType((ct) => ({
+                        ...ct,
+                        designMode: clean ? 'template' : 'elements',
+                        templateUrl: clean,
+                      }));
+                      if (clean) {
+                        void detectForUrl(clean, activeCertType.id);
+                      } else {
+                        setLineDetectStatus(null);
+                      }
+                    } else {
+                      setCertificateTemplateUrl(clean);
+                      setCertificateDesign((prev) => ({
+                        ...prev,
+                        designMode: clean ? 'template' : 'custom',
+                        templateImageUrl: clean,
+                      }));
+                      if (clean) {
+                        void detectForUrl(clean);
+                      } else {
+                        setLineDetectStatus(null);
+                      }
+                      markDirty();
+                    }
+                  }}
+                  maxWidth={1600}
+                  placeholder="https://... or upload a landscape PNG/JPG template"
+                  onUploadStateChange={handleUploadStateChange}
+                />
+
+                {activeTemplateUrl && isSafeImageSource(activeTemplateUrl) && (
+                  <div className="space-y-4 pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          Name Line Placement
+                        </span>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                          Red marker shows the detected line. Tap the small preview to move it
+                          manually.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={detectingNameLine}
+                        onClick={() => detectForUrl(activeTemplateUrl, activeCertType?.id)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60"
+                      >
+                        {detectingNameLine ? (
+                          <InlineSpinner className="w-3.5 h-3.5" />
+                        ) : (
+                          <ScanSearch className="w-3.5 h-3.5" />
+                        )}
+                        {detectingNameLine ? 'Detecting...' : 'Detect line again'}
+                      </button>
+                    </div>
+
+                    {lineDetectStatus && (
+                      <p
+                        role="status"
+                        className={`text-xs rounded-lg px-3 py-2 border ${
+                          lineDetectStatus.type === 'found'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-900'
+                            : lineDetectStatus.type === 'info'
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-900'
+                            : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-900'
+                        }`}
+                      >
+                        {lineDetectStatus.message}
+                      </p>
+                    )}
+
+                    {/* Small clickable template preview with red marker */}
+                    <div className="space-y-1.5">
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Tap template preview to place student name position"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          if (rect.width <= 0 || rect.height <= 0) return;
+                          const xPct =
+                            Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+                          const yPct =
+                            Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
+                          const clamped = sanitizeCertificateNamePos({
+                            x: xPct,
+                            y: yPct,
+                            width: activeNamePos.width,
+                          });
+                          if (activeCertType) {
+                            updateActiveCertType((ct) => ({
+                              ...ct,
+                              namePos: clamped,
+                              elements: ct.elements.map((el) =>
+                                el.type === 'student_name'
+                                  ? {
+                                      ...el,
+                                      x: clamped.x,
+                                      y: Math.max(8, Math.round((clamped.y - 2) * 10) / 10),
+                                      width: clamped.width,
+                                    }
+                                  : el
+                              ),
+                            }));
+                          } else {
+                            setCertificateNamePos(clamped);
+                            setCertificateDesign((prev) => ({
+                              ...prev,
+                              namePosition: {
+                                x: Math.round(clamped.x),
+                                y: Math.round(clamped.y),
+                              },
+                            }));
+                            markDirty();
+                          }
+                          setLineDetectStatus({
+                            type: 'info',
+                            message: `Name position set manually at ${clamped.x}% horizontal, ${clamped.y}% vertical.`,
+                          });
+                        }}
+                        className="relative w-full max-w-sm mx-auto aspect-[1123/794] rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-white cursor-crosshair shadow-xs"
+                      >
+                        <SafeImage
+                          src={activeTemplateUrl}
+                          alt="Small template preview with red name marker"
+                          className="w-full h-full object-cover pointer-events-none select-none"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute pointer-events-none"
+                          style={{
+                            left: `${activeNamePos.x}%`,
+                            top: `${activeNamePos.y}%`,
+                            width: `${activeNamePos.width}%`,
+                            transform: 'translate(-50%, 0%)',
+                          }}
+                        >
+                          <div className="border-t-[3px] border-red-500 w-full shadow-xs" />
+                          <span className="block -mt-6 mx-auto w-fit px-1.5 py-0.5 rounded bg-red-600/90 text-white text-[10px] font-semibold whitespace-nowrap shadow-xs">
+                            Name sits here
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                        Position: {activeNamePos.x}% X, {activeNamePos.y}% Y · Line width{' '}
+                        {activeNamePos.width}%
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+              )}
+
+              {/* Branding, Font, Background & Border */}
+              <div className="ql-card p-5 sm:p-6 space-y-5">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Branding, Font &amp; Background
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="cert-font-family"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                    >
+                      Font Family
+                    </label>
+                    <select
+                      id="cert-font-family"
+                      value={certificateDesign.fontFamily}
+                      onChange={(e) => {
+                        setCertificateDesign((prev) => ({
+                          ...prev,
+                          fontFamily: e.target.value as QuizFontFamily,
+                        }));
+                        markDirty();
+                      }}
+                      className={smallInputClass}
+                    >
+                      {FONT_FAMILY_OPTIONS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cert-organiser-name"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                    >
+                      Organiser name (optional)
+                    </label>
+                    <input
+                      id="cert-organiser-name"
+                      type="text"
+                      maxLength={120}
+                      value={certificateDesign.organiserName}
+                      onChange={(e) => {
+                        setCertificateDesign((prev) => ({ ...prev, organiserName: e.target.value }));
+                        markDirty();
+                      }}
+                      placeholder="e.g. Dr. Kavita Rao"
+                      className={smallInputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <ImageFieldControl
+                    id="cert-logo-image"
+                    label="Logo (optional)"
+                    value={certificateDesign.logoUrl}
+                    onChange={(nextUrl) => {
+                      setCertificateDesign((prev) => ({ ...prev, logoUrl: nextUrl }));
+                      markDirty();
+                    }}
+                    maxWidth={800}
+                    onUploadStateChange={handleUploadStateChange}
+                  />
+                  <ImageFieldControl
+                    id="cert-signature-image"
+                    label="Signature image (optional)"
+                    value={certificateDesign.signatureUrl}
+                    onChange={(nextUrl) => {
+                      setCertificateDesign((prev) => ({ ...prev, signatureUrl: nextUrl }));
+                      markDirty();
+                    }}
+                    maxWidth={600}
+                    onUploadStateChange={handleUploadStateChange}
+                  />
+                </div>
+
+                {!activeTemplateUrl && (
+                  <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-4">
+                    <div>
+                      <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
+                        Background Style
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'solid', label: 'Solid Color' },
+                            { id: 'gradient', label: 'Gradient' },
+                            { id: 'image', label: 'Image' },
+                          ] as const
+                        ).map((bgOpt) => {
+                          const selected = certificateDesign.backgroundType === bgOpt.id;
+                          return (
+                            <button
+                              key={bgOpt.id}
+                              type="button"
+                              onClick={() => {
+                                setCertificateDesign((prev) => ({
+                                  ...prev,
+                                  backgroundType: bgOpt.id as CertificateBackgroundType,
+                                }));
+                                markDirty();
+                              }}
+                              aria-pressed={selected}
+                              className={`py-2 px-3 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                                selected
+                                  ? 'ql-btn-primary !rounded-lg'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {bgOpt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {certificateDesign.backgroundType === 'solid' && (
+                      <CircularColorField
+                        id="cert-bg-solid"
+                        label="Background Color"
+                        hexAriaLabel="Certificate background color hex"
+                        value={certificateDesign.backgroundColor}
+                        onChange={(hex) => {
+                          setCertificateDesign((prev) => ({ ...prev, backgroundColor: hex }));
+                          markDirty();
+                        }}
+                      />
+                    )}
+
+                    {certificateDesign.backgroundType === 'gradient' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CircularColorField
+                          id="cert-bg-grad-start"
+                          label="Gradient Start"
+                          hexAriaLabel="Certificate gradient start hex"
+                          value={certificateDesign.gradientStartColor}
+                          onChange={(hex) => {
+                            setCertificateDesign((prev) => ({ ...prev, gradientStartColor: hex }));
+                            markDirty();
+                          }}
+                        />
+                        <CircularColorField
+                          id="cert-bg-grad-end"
+                          label="Gradient End"
+                          hexAriaLabel="Certificate gradient end hex"
+                          value={certificateDesign.gradientEndColor}
+                          onChange={(hex) => {
+                            setCertificateDesign((prev) => ({ ...prev, gradientEndColor: hex }));
+                            markDirty();
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {certificateDesign.backgroundType === 'image' && (
+                      <ImageFieldControl
+                        id="cert-bg-image"
+                        label="Background Image"
+                        value={certificateDesign.backgroundImageUrl}
+                        onChange={(nextUrl) => {
+                          setCertificateDesign((prev) => ({ ...prev, backgroundImageUrl: nextUrl }));
+                          markDirty();
+                        }}
+                        maxWidth={1600}
+                        onUploadStateChange={handleUploadStateChange}
+                      />
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                      <CircularColorField
+                        id="cert-border-color"
+                        label="Border Color"
+                        hexAriaLabel="Certificate border color hex"
+                        value={certificateDesign.borderColor}
+                        onChange={(hex) => {
+                          setCertificateDesign((prev) => ({ ...prev, borderColor: hex }));
+                          markDirty();
+                        }}
+                      />
+                      <div>
+                        <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                          <span>Border Width</span>
+                          <span className="font-mono tabular-nums">
+                            {certificateDesign.borderWidth}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={24}
+                          step={1}
+                          value={certificateDesign.borderWidth}
+                          aria-label="Certificate border width"
+                          onChange={(e) => {
+                            setCertificateDesign((prev) => ({
+                              ...prev,
+                              borderWidth: Number(e.target.value) || 0,
+                            }));
+                            markDirty();
+                          }}
+                          className="w-full accent-slate-900 dark:accent-blue-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
+                        Corner Style
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'square', label: 'Square' },
+                            { id: 'rounded', label: 'Rounded' },
+                            { id: 'ornate', label: 'Ornate Double' },
+                          ] as const
+                        ).map((cOpt) => {
+                          const selected = certificateDesign.cornerStyle === cOpt.id;
+                          return (
+                            <button
+                              key={cOpt.id}
+                              type="button"
+                              onClick={() => {
+                                setCertificateDesign((prev) => ({
+                                  ...prev,
+                                  cornerStyle: cOpt.id as CertificateCornerStyle,
+                                }));
+                                markDirty();
+                              }}
+                              aria-pressed={selected}
+                              className={`py-2 px-3 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                                selected
+                                  ? 'ql-btn-primary !rounded-lg'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {cOpt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeElements.length === 0 && !activeTemplateUrl && (
+                  <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Classic Fallback Title &amp; Body (used when no Element Picker items are
+                      added)
+                    </span>
+                    <input
+                      id="cert-title-input"
+                      type="text"
+                      maxLength={160}
+                      value={certificateDesign.titleText}
+                      onChange={(e) => {
+                        setCertificateDesign((prev) => ({ ...prev, titleText: e.target.value }));
+                        markDirty();
+                      }}
+                      placeholder="Certificate of Achievement"
+                      className={smallInputClass}
+                    />
+                    <input
+                      id="cert-subtitle-input"
+                      type="text"
+                      maxLength={240}
+                      value={certificateDesign.subtitleText}
+                      onChange={(e) => {
+                        setCertificateDesign((prev) => ({ ...prev, subtitleText: e.target.value }));
+                        markDirty();
+                      }}
+                      placeholder="This certificate is proudly presented to"
+                      className={smallInputClass}
+                    />
+                    <textarea
+                      id="cert-body-input"
+                      rows={2}
+                      maxLength={600}
+                      value={certificateDesign.bodyText}
+                      onChange={(e) => {
+                        setCertificateDesign((prev) => ({ ...prev, bodyText: e.target.value }));
+                        markDirty();
+                      }}
+                      className={smallInputClass}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Sticky Live Preview */}
+            <div className="lg:col-span-6 space-y-3 lg:sticky lg:top-36">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Live A4 Preview
+                  {activeCertType ? ` · ${activeCertType.name}` : ''} (click or drag elements)
+                </p>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                    certificateEnabled
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {certificateEnabled ? 'Enabled' : 'Disabled'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="cert-sample-name" className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                  Preview:
+                </label>
+                <input
+                  id="cert-sample-name"
+                  type="text"
+                  value={sampleCertName}
+                  maxLength={80}
+                  onChange={(e) => setSampleCertName(e.target.value)}
+                  placeholder="Student Name"
+                  className="flex-1 min-w-[140px] px-2.5 py-1 text-xs bg-white/95 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/35"
+                />
+                <input
+                  type="text"
+                  aria-label="Preview sample rank"
+                  value={sampleCertRank}
+                  maxLength={12}
+                  onChange={(e) => setSampleCertRank(e.target.value)}
+                  className="w-16 px-2 py-1 text-xs font-mono text-center bg-white/95 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSampleCertName('Aarav Sharma')}
+                  className="px-2 py-1 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  Short
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSampleCertName('Bartholomew Alexander Montgomery-Fitzwilliam III')
+                  }
+                  className="px-2 py-1 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  Long
+                </button>
+              </div>
+
+              <CertificatePreview
+                design={activeDesign}
+                templateUrl={activeTemplateUrl}
+                namePos={activeNamePos}
+                elements={activeElements}
+                showNameMarker={Boolean(activeTemplateUrl || activeElements.some((e) => e.type === 'student_name'))}
+                isBuilderPreview
+                data={sampleData}
+                interactiveTarget={activeCertTarget}
+                interactiveElementId={selectedElement?.id ?? null}
+                onSelectElement={(id) => setSelectedCertElementId(id)}
+                onMoveElement={(id, nextPos) => {
+                  updateActiveElements((prev) =>
+                    prev.map((item) =>
+                      item.id === id ? { ...item, x: nextPos.x, y: nextPos.y } : item
+                    )
+                  );
+                }}
+                onSelectTarget={(target) => setActiveCertTarget(target)}
+                onSelectPosition={(target, nextPos) => {
+                  if (activeTemplateUrl && target === 'name') {
+                    if (activeCertType) {
+                      updateActiveCertType((ct) => ({
+                        ...ct,
+                        namePos: sanitizeCertificateNamePos({
+                          x: nextPos.x,
+                          y: nextPos.y,
+                          width: activeNamePos.width,
+                        }),
+                      }));
+                    } else {
+                      setCertificateNamePos((prev) =>
+                        sanitizeCertificateNamePos({
+                          x: nextPos.x,
+                          y: nextPos.y,
+                          width: prev.width,
+                        })
+                      );
+                      markDirty();
+                    }
+                    return;
+                  }
+                  const map = {
+                    title: 'titlePosition',
+                    name: 'namePosition',
+                    score: 'scorePosition',
+                    date: 'datePosition',
+                    id: 'idPosition',
+                    signature: 'signaturePosition',
+                  } as const;
+                  const key = map[target];
+                  setCertificateDesign((prev) => ({
+                    ...prev,
+                    [key]: nextPos,
+                  }));
+                  markDirty();
+                }}
+                allowExpand
+              />
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Certificates are generated in the browser as A4 landscape PDFs (no Firebase Storage
+                  used).
+                </p>
+                <button
+                  type="button"
+                  disabled={downloadingSampleCert}
+                  onClick={async () => {
+                    setDownloadingSampleCert(true);
+                    setSampleCertNotice(null);
+                    try {
+                      const res = await downloadCertificatePdf(
+                        activeDesign,
+                        sampleData,
+                        `${activeCertType?.name || title || 'certificate'}-sample`,
+                        {
+                          templateUrl: activeTemplateUrl,
+                          namePos: activeNamePos,
+                          elements: activeElements,
+                        }
+                      );
+                      if (res.skippedExternalImages.length > 0) {
+                        setSampleCertNotice(
+                          `Note: ${res.skippedExternalImages.join(', ')} could not be embedded in the PDF due to external site CORS restrictions. Upload images directly for guaranteed PDF embedding.`
+                        );
+                      }
+                    } catch (err) {
+                      setSampleCertNotice(
+                        err instanceof Error ? err.message : 'Unable to generate PDF preview.'
+                      );
+                    } finally {
+                      setDownloadingSampleCert(false);
+                    }
+                  }}
+                  className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold shrink-0 disabled:opacity-60"
+                >
+                  {downloadingSampleCert ? (
+                    <InlineSpinner className="w-3.5 h-3.5" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  {downloadingSampleCert ? 'Generating PDF...' : 'Download Sample PDF'}
+                </button>
+              </div>
+
+              {sampleCertNotice && (
+                <p
+                  role="status"
+                  className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2"
+                >
+                  {sampleCertNotice}
+                </p>
+              )}
+            </div>
+          </section>
+          );
+        })()}
 
         {/* TAB 6: FEEDBACK (Section F) */}
         {activeTab === 'feedback' && (

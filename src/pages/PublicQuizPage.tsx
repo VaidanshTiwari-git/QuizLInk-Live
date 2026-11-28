@@ -7,6 +7,7 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
+  Download,
   ExternalLink,
   Eye,
   Lock,
@@ -21,6 +22,7 @@ import {
   Star,
   XCircle,
 } from 'lucide-react';
+import { CertificatePreview } from '../components/CertificatePreview';
 import { PainterlyBackground } from '../components/PainterlyBackground';
 import { SafeImage } from '../components/SafeImage';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
@@ -45,6 +47,14 @@ import {
   SubmissionResult,
 } from '../types/quiz';
 import { getVisitQuizArtworkUrl } from '../utils/artBackground';
+import {
+  CertificateData,
+  downloadCertificatePdf,
+  extractStudentCertificateName,
+  formatCertificateDate,
+  generateCertificateId,
+  resolveResponseCertificatePlan,
+} from '../utils/certificate';
 import { generateId, hashAccessCode, shuffleWithSeed } from '../utils/crypto';
 import {
   formatClock,
@@ -231,6 +241,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<SubmissionResult | null>(null);
   const [animatedPercent, setAnimatedPercent] = useState(0);
+  const [downloadingCertPdf, setDownloadingCertPdf] = useState(false);
+  const [certDownloadNotice, setCertDownloadNotice] = useState<string | null>(null);
   const submittedOnceRef = useRef(false);
   const answersRef = useRef<Record<string, StudentAnswerDraft>>(answers);
 
@@ -1800,6 +1812,195 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 </div>
               </motion.div>
             )}
+
+            {/* Automatic Certificate Section */}
+            {quiz.certificateEnabled && (() => {
+              const certId = generateCertificateId(quiz.id, result.responseId);
+              const certTypes = quiz.certificateTypes || [];
+              const hasTopNRules = certTypes.some((t) => t.rule.kind === 'top_n');
+              const requiresGradingToKnow =
+                certTypes.length > 0
+                  ? certTypes.some(
+                      (t) =>
+                        t.rule.kind === 'passed' ||
+                        t.rule.kind === 'min_score' ||
+                        t.rule.kind === 'min_percent' ||
+                        t.rule.kind === 'top_n'
+                    )
+                  : (quiz.certificateRule || 'passed') === 'passed';
+              const releaseBlocked =
+                !result.isPreview &&
+                (quiz.certificatesReleased === false ||
+                  (hasTopNRules && quiz.certificatesReleased !== true));
+
+              const plan = resolveResponseCertificatePlan(
+                quiz,
+                {
+                  score: result.score ?? 0,
+                  totalPoints: result.totalPoints ?? 0,
+                  percentage: result.percentage ?? 0,
+                  passed: Boolean(result.passed),
+                  rank: result.rank ?? 1,
+                  respondentDetails,
+                  email: respondentDetails.email,
+                  pendingGrading: result.pendingGrading,
+                },
+                formFields
+              );
+
+              const isPendingCert =
+                !result.isPreview &&
+                (releaseBlocked || (Boolean(result.pendingGrading) && requiresGradingToKnow));
+
+              if (!plan.eligible && !isPendingCert) {
+                return null;
+              }
+
+              const certDesign = plan.design;
+              const effectiveTemplateUrl = plan.templateUrl;
+              const certNamePos = plan.namePos;
+              const certElements = plan.elements;
+              const certData: CertificateData = {
+                studentName: extractStudentCertificateName(
+                  respondentDetails,
+                  respondentDetails.email,
+                  formFields
+                ),
+                quizTitle: quiz.title,
+                scoreText: result.pendingGrading
+                  ? 'Submitted'
+                  : `${result.score ?? 0} / ${result.totalPoints ?? 0}`,
+                percentText: result.pendingGrading ? 'Recorded' : `${result.percentage ?? 0}%`,
+                rankText: result.pendingGrading ? 'Pending' : `#${result.rank ?? 1}`,
+                dateText: formatCertificateDate(new Date()),
+                certificateId: certId,
+                organiserName: certDesign.organiserName,
+                isPendingGrading: Boolean(result.pendingGrading),
+              };
+
+              if (isPendingCert) {
+                return (
+                  <div
+                    className="pt-4 border-t text-left"
+                    style={dividerStyle}
+                  >
+                    <div
+                      className={`rounded-xl border p-4 flex items-start gap-3 ${
+                        isLightText
+                          ? 'bg-white/10 text-white'
+                          : 'bg-slate-50/90 text-slate-800'
+                      }`}
+                      style={{ borderColor: dividerStyle.borderColor }}
+                    >
+                      <Award className="w-5 h-5 shrink-0 mt-0.5" style={{ color: accentColor }} />
+                      <div className="space-y-1 text-xs">
+                        <p className="font-semibold text-sm">
+                          {releaseBlocked
+                            ? 'Certificates pending final ranks & owner release'
+                            : 'Certificate pending grading'}
+                        </p>
+                        <p className="opacity-80 leading-relaxed">
+                          {releaseBlocked
+                            ? 'Certificates for this quiz will be available once the organizer grades submissions and turns on certificate release.'
+                            : 'This quiz awards certificates after grading. Your organizer will review your submission and issue your certificate.'}{' '}
+                          Reference ID: <span className="font-mono font-semibold">{certId}</span>.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.18 }}
+                  className="pt-5 border-t space-y-4 text-left"
+                  style={dividerStyle}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Award className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
+                        <h2 className="text-base font-bold">
+                          {plan.typeName || 'Your Certificate'}
+                        </h2>
+                      </div>
+                      <p className="text-xs opacity-75">
+                        Certificate ID:{' '}
+                        <span className="font-mono font-semibold">{certId}</span>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={downloadingCertPdf}
+                      onClick={async () => {
+                        setDownloadingCertPdf(true);
+                        setCertDownloadNotice(null);
+                        try {
+                          const exportRes = await downloadCertificatePdf(
+                            certDesign,
+                            certData,
+                            `${quiz.title}-${certData.studentName}-certificate`,
+                            {
+                              templateUrl: effectiveTemplateUrl,
+                              namePos: certNamePos,
+                              elements: certElements,
+                            }
+                          );
+                          if (exportRes.skippedExternalImages.length > 0) {
+                            setCertDownloadNotice(
+                              `Note: ${exportRes.skippedExternalImages.join(', ')} could not be embedded in the PDF due to external image host restrictions.`
+                            );
+                          }
+                        } catch (err) {
+                          setCertDownloadNotice(
+                            err instanceof Error
+                              ? err.message
+                              : 'Could not generate PDF right now.'
+                          );
+                        } finally {
+                          setDownloadingCertPdf(false);
+                        }
+                      }}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl text-sm font-semibold shadow-sm transition-transform active:scale-[0.99] hover:opacity-95 disabled:opacity-60 shrink-0"
+                      style={{
+                        backgroundColor: buttonColor,
+                        color: buttonTextColor,
+                        fontFamily: fontFamilyCss,
+                      }}
+                    >
+                      {downloadingCertPdf ? (
+                        <InlineSpinner className="w-4 h-4" />
+                      ) : (
+                        <Download className="w-4 h-4" />
+                      )}
+                      {downloadingCertPdf ? 'Generating PDF...' : 'Download PDF'}
+                    </button>
+                  </div>
+
+                  <CertificatePreview
+                    design={certDesign}
+                    data={certData}
+                    templateUrl={effectiveTemplateUrl}
+                    namePos={certNamePos}
+                    elements={certElements}
+                    allowExpand
+                  />
+
+                  {certDownloadNotice && (
+                    <p
+                      role="status"
+                      className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+                    >
+                      {certDownloadNotice}
+                    </p>
+                  )}
+                </motion.div>
+              );
+            })()}
 
             {/* End-of-Quiz Inline Feedback Section (Section F) */}
             {quiz.feedbackConfig?.enabled && feedbackQuestions.length > 0 && (

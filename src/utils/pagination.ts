@@ -123,6 +123,9 @@ export function sortResponsesList(
     if (sortKey === 'percentage') {
       valA = a.percentage;
       valB = b.percentage;
+    } else if (sortKey === 'rank') {
+      valA = a.rank || Number.MAX_SAFE_INTEGER;
+      valB = b.rank || Number.MAX_SAFE_INTEGER;
     } else if (sortKey === 'passed') {
       valA = a.passed ? 1 : 0;
       valB = b.passed ? 1 : 0;

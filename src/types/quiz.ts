@@ -75,6 +75,114 @@ export interface QuizOrganiser {
   phone: string;
 }
 
+export type CertificateRule = 'everyone' | 'passed';
+
+export type CertificateDesignMode = 'custom' | 'template';
+
+export type CertificateBackgroundType = 'solid' | 'gradient' | 'image';
+
+export type CertificateCornerStyle = 'square' | 'rounded' | 'ornate';
+
+export interface CertificateElementPosition {
+  x: number;
+  y: number;
+}
+
+export interface CertificateNamePosition {
+  x: number;
+  y: number;
+  width: number;
+}
+
+export type CertificateElementType =
+  | 'student_name'
+  | 'quiz_title'
+  | 'score'
+  | 'percentage'
+  | 'rank'
+  | 'date'
+  | 'certificate_id'
+  | 'organiser_name'
+  | 'signature'
+  | 'logo'
+  | 'custom_text';
+
+export interface CertificateElement {
+  id: string;
+  type: CertificateElementType;
+  x: number;
+  y: number;
+  fontSize: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  align: QuizTextAlign;
+  text?: string;
+  width?: number;
+}
+
+export type CertificateTypeRuleKind =
+  | 'everyone'
+  | 'passed'
+  | 'min_score'
+  | 'min_percent'
+  | 'top_n'
+  | 'field_match';
+
+export interface CertificateTypeRule {
+  kind: CertificateTypeRuleKind;
+  value?: number;
+  fieldKey?: string;
+  fieldValue?: string;
+}
+
+export type CertificateTypeDesignMode = 'elements' | 'template' | 'custom';
+
+export interface CertificateType {
+  id: string;
+  name: string;
+  designMode: CertificateTypeDesignMode;
+  templateUrl?: string;
+  namePos?: CertificateNamePosition;
+  elements: CertificateElement[];
+  design?: CertificateDesign;
+  rule: CertificateTypeRule;
+}
+
+export interface CertificateDesign {
+  designMode: CertificateDesignMode;
+  templateImageUrl: string;
+  titleText: string;
+  subtitleText: string;
+  bodyText: string;
+  organiserName: string;
+  signatureUrl: string;
+  logoUrl: string;
+  backgroundType: CertificateBackgroundType;
+  backgroundColor: string;
+  gradientStartColor: string;
+  gradientEndColor: string;
+  backgroundImageUrl: string;
+  borderColor: string;
+  borderWidth: number;
+  cornerStyle: CertificateCornerStyle;
+  fontFamily: QuizFontFamily;
+  titleSize: number;
+  subtitleSize: number;
+  nameSize: number;
+  bodySize: number;
+  textColor: string;
+  accentColor: string;
+  nameColor?: string;
+  textAlign: QuizTextAlign;
+  titlePosition: CertificateElementPosition;
+  namePosition: CertificateElementPosition;
+  scorePosition: CertificateElementPosition;
+  datePosition?: CertificateElementPosition;
+  idPosition: CertificateElementPosition;
+  signaturePosition: CertificateElementPosition;
+}
+
 export interface QuizDoc {
   id: string;
   ownerId: string;
@@ -103,6 +211,14 @@ export interface QuizDoc {
   accessCodeHash: string;
   theme: QuizTheme;
   feedbackConfig?: FeedbackConfig;
+  certificateEnabled?: boolean;
+  certificateRule?: CertificateRule;
+  certificateDesign?: CertificateDesign;
+  certificateTemplateUrl?: string;
+  certificateNamePos?: CertificateNamePosition;
+  certificateElements?: CertificateElement[];
+  certificateTypes?: CertificateType[];
+  certificatesReleased?: boolean;
   slug: string;
   slugCustomized?: boolean;
   status: QuizStatus;
@@ -181,6 +297,7 @@ export interface QuizResponseDoc {
   tabSwitchCount: number;
   deviceInfo: DeviceInfo;
   graded?: boolean;
+  certificateTypeId?: string;
 }
 
 export interface ResponseAnswerDoc {
