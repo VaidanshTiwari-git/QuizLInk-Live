@@ -16,7 +16,6 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
 import {
   AnswerKeyDoc,
   AnswerReviewItem,
@@ -32,9 +31,8 @@ import {
   StudentAnswerDraft,
   SubmissionResult,
 } from '../types/quiz';
-import { generateId } from '../utils/crypto';
-import { isSafeImageSource } from '../utils/format';
-import { deleteQuizStorageFolder } from '../utils/imageUpload';
+import { generateId, sha256Hex } from '../utils/crypto';
+import { isSafeImageSource, isValidEmail, isValidPhone } from '../utils/format';
 import {
   buildNumberedSlug,
   slugifyTitle,
@@ -42,8 +40,6 @@ import {
 } from '../utils/slug';
 import {
   db,
-  firestoreDatabaseId,
-  functions,
   handleFirestoreError,
   OperationType,
 } from './config';
@@ -998,12 +994,13 @@ export async function logAuditEvent(
 export async function deleteQuizCompletely(quiz: QuizDoc, ownerId: string): Promise<void> {
   const path = `quizzes/${quiz.id}`;
   try {
-    const [qSnap, optSnap, akSnap, ffSnap, respSnap, ownerSlugsSnap] = await Promise.all([
+    const [qSnap, optSnap, akSnap, ffSnap, respSnap, lockSnap, ownerSlugsSnap] = await Promise.all([
       getDocs(collection(db, 'quizzes', quiz.id, 'questions')),
       getDocs(collection(db, 'quizzes', quiz.id, 'options')),
       getDocs(collection(db, 'quizzes', quiz.id, 'answerKeys')),
       getDocs(collection(db, 'quizzes', quiz.id, 'formFields')),
       getDocs(collection(db, 'quizzes', quiz.id, 'responses')),
+      getDocs(collection(db, 'quizzes', quiz.id, 'attemptLocks')),
       getDocs(query(collection(db, 'slugs'), where('ownerId', '==', ownerId))),
     ]);
 
@@ -1012,6 +1009,7 @@ export async function deleteQuizCompletely(quiz: QuizDoc, ownerId: string): Prom
       ...optSnap.docs.map((d) => d.ref),
       ...akSnap.docs.map((d) => d.ref),
       ...ffSnap.docs.map((d) => d.ref),
+      ...lockSnap.docs.map((d) => d.ref),
       ...ownerSlugsSnap.docs
         .filter((d) => d.data().quizId === quiz.id)
         .map((d) => d.ref),
@@ -1039,7 +1037,6 @@ export async function deleteQuizCompletely(quiz: QuizDoc, ownerId: string): Prom
       await deleteDoc(doc(db, 'slugs', quiz.slug)).catch(() => undefined);
     }
 
-    await deleteQuizStorageFolder(ownerId, quiz.id);
     await deleteDoc(doc(db, 'quizzes', quiz.id));
     await logAuditEvent(ownerId, 'delete_quiz', quiz.id, quiz.id, `Deleted quiz "${quiz.title}"`);
   } catch (err) {
@@ -1079,6 +1076,7 @@ export function subscribeQuizResponses(
             os: String(dev.os || 'Unknown'),
             userAgent: String(dev.userAgent || ''),
           },
+          graded: data.graded !== false,
         };
       });
       onData(list);
@@ -1163,6 +1161,7 @@ export async function getResponseDetail(
         os: String(dev.os || 'Unknown'),
         userAgent: String(dev.userAgent || ''),
       },
+      graded: rData.graded !== false,
     };
 
     const [ansSnap, qSnap, akSnap, ffSnap] = await Promise.all([
@@ -1242,18 +1241,35 @@ export async function deleteSingleResponse(
 ): Promise<void> {
   const path = `quizzes/${quiz.id}/responses/${responseId}`;
   try {
-    const ansSnap = await getDocs(
-      collection(db, 'quizzes', quiz.id, 'responses', responseId, 'answers')
-    );
+    const respRef = doc(db, 'quizzes', quiz.id, 'responses', responseId);
+    const [respSnap, ansSnap] = await Promise.all([
+      getDoc(respRef),
+      getDocs(collection(db, 'quizzes', quiz.id, 'responses', responseId, 'answers')),
+    ]);
+    const deletedEmail = respSnap.exists() ? String(respSnap.data().email || '').toLowerCase() : '';
+
     const batch = writeBatch(db);
     for (const a of ansSnap.docs) {
       batch.delete(a.ref);
     }
-    batch.delete(doc(db, 'quizzes', quiz.id, 'responses', responseId));
+    batch.delete(respRef);
     await batch.commit();
 
+    if (deletedEmail) {
+      const remainingSameEmail = await getDocs(
+        query(collection(db, 'quizzes', quiz.id, 'responses'), where('email', '==', deletedEmail))
+      );
+      if (remainingSameEmail.empty) {
+        const emailHash = await sha256Hex(`${quiz.id}:${deletedEmail}`);
+        await deleteDoc(doc(db, 'quizzes', quiz.id, 'attemptLocks', emailHash)).catch(
+          () => undefined
+        );
+      }
+    }
+
+    const remainingResponses = await getDocs(collection(db, 'quizzes', quiz.id, 'responses'));
     await updateDoc(doc(db, 'quizzes', quiz.id), {
-      responseCount: Math.max(0, quiz.responseCount - 1),
+      responseCount: remainingResponses.size,
       updatedAt: serverTimestamp(),
     });
 
@@ -1366,57 +1382,15 @@ export async function getOwnerPreviewQuiz(quizId: string): Promise<{
   };
 }
 
-export async function lockQuizQuestionStep(payload: {
-  quizId: string;
-  sessionId: string;
-  questionId: string;
-  answer: StudentAnswerDraft;
-}): Promise<void> {
-  const callable = httpsCallable<
-    {
-      mode: 'lock_step';
-      quizId: string;
-      databaseId: string;
-      sessionId: string;
-      questionId: string;
-      answer: StudentAnswerDraft;
-    },
-    { locked: boolean }
-  >(functions, 'submitQuizResponse');
-  try {
-    await callable({
-      mode: 'lock_step',
-      quizId: payload.quizId,
-      databaseId: firestoreDatabaseId,
-      sessionId: payload.sessionId,
-      questionId: payload.questionId,
-      answer: {
-        selectedOptionIds: Array.isArray(payload.answer.selectedOptionIds)
-          ? payload.answer.selectedOptionIds
-          : [],
-        text: typeof payload.answer.text === 'string' ? payload.answer.text : '',
-      },
-    });
-  } catch (err: unknown) {
-    const code = (err as { code?: string })?.code || '';
-    const msg = err instanceof Error ? err.message : String(err);
-    if (code === 'functions/failed-precondition') {
-      throw err;
-    }
-    // Ignore when Cloud Function is not yet deployed or transient lock error (final submit grades everything)
-    if (
-      code === 'functions/not-found' ||
-      code === 'functions/internal' ||
-      msg.toLowerCase().includes('not-found') ||
-      msg.toLowerCase().includes('network') ||
-      msg.toLowerCase().includes('failed to fetch')
-    ) {
-      return;
-    }
-  }
+export async function checkEmailAttemptLocked(quizId: string, email: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !isValidEmail(normalized)) return false;
+  const emailHash = await sha256Hex(`${quizId}:${normalized}`);
+  const snap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
+  return snap.exists();
 }
 
-export async function submitQuizToCloudFunction(payload: {
+export async function submitQuizInApp(payload: {
   quizId: string;
   accessCode?: string;
   sessionId: string;
@@ -1426,28 +1400,418 @@ export async function submitQuizToCloudFunction(payload: {
   respondentDetails: Record<string, string>;
   answers: Record<string, StudentAnswerDraft>;
 }): Promise<SubmissionResult> {
-  const callable = httpsCallable<
-    typeof payload & { mode: 'submit'; databaseId: string },
-    SubmissionResult
-  >(functions, 'submitQuizResponse');
+  const { quizId, accessCode, sessionId, startedAtMs, tabSwitchCount, deviceInfo, respondentDetails, answers } =
+    payload;
 
-  const normalizedAnswers: Record<string, StudentAnswerDraft> = {};
-  for (const [qId, ans] of Object.entries(payload.answers || {})) {
-    normalizedAnswers[qId] = {
-      selectedOptionIds: Array.isArray(ans?.selectedOptionIds)
-        ? ans.selectedOptionIds.filter((id): id is string => typeof id === 'string')
-        : [],
-      text: typeof ans?.text === 'string' ? ans.text : '',
-    };
+  const quizSnap = await getDoc(doc(db, 'quizzes', quizId));
+  if (!quizSnap.exists()) {
+    throw new Error('Quiz not found.');
+  }
+  const quiz = mapQuizDoc(quizSnap.id, quizSnap.data());
+  const now = new Date();
+
+  if (quiz.status === 'paused') {
+    throw new Error('This quiz is temporarily paused by the organizer.');
+  }
+  if (quiz.status === 'closed') {
+    throw new Error('This quiz is closed and no longer accepting responses.');
+  }
+  if (quiz.status !== 'published') {
+    throw new Error('This quiz is not currently accepting responses.');
+  }
+  if (quiz.startAt && now < quiz.startAt) {
+    throw new Error('This quiz has not opened yet.');
+  }
+  if (quiz.endAt && now > quiz.endAt) {
+    throw new Error('This quiz has ended and is no longer accepting responses.');
   }
 
-  const res = await callable({
-    ...payload,
-    answers: normalizedAnswers,
-    mode: 'submit',
-    databaseId: firestoreDatabaseId,
+  if (quiz.accessCodeHash) {
+    const providedHash = await sha256Hex(`${quizId}:${(accessCode || '').trim()}`);
+    if (providedHash !== quiz.accessCodeHash) {
+      throw new Error('Invalid access code.');
+    }
+  }
+
+  const rawElapsedSeconds = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
+  if (quiz.timeLimitMinutes > 0 && rawElapsedSeconds > quiz.timeLimitMinutes * 60 + 45) {
+    throw new Error('Quiz time limit exceeded.');
+  }
+  const durationSeconds =
+    quiz.timeLimitMinutes > 0
+      ? Math.min(rawElapsedSeconds, quiz.timeLimitMinutes * 60)
+      : rawElapsedSeconds;
+
+  const [ffSnap, qSnap] = await Promise.all([
+    getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
+    getDocs(query(collection(db, 'quizzes', quizId, 'questions'), orderBy('position', 'asc'))),
+  ]);
+
+  const sanitizedDetails: Record<string, string> = {};
+  let emailValue = '';
+
+  for (const fieldDoc of ffSnap.docs) {
+    const field = fieldDoc.data();
+    if (!field.enabled) continue;
+    const key = String(field.key || fieldDoc.id);
+    const label = String(field.label || 'Field');
+    const type = String(field.type || 'text');
+    const rawVal = respondentDetails[key];
+    const strVal = typeof rawVal === 'string' ? rawVal.trim().slice(0, 500) : '';
+
+    if ((field.required || type === 'email') && !strVal) {
+      throw new Error(`Missing required field: ${label}`);
+    }
+
+    if (type === 'email') {
+      const normalized = strVal.toLowerCase();
+      if (!isValidEmail(normalized)) {
+        throw new Error(`Invalid email address in ${label}.`);
+      }
+      emailValue = normalized;
+      sanitizedDetails[key] = normalized;
+    } else if (type === 'phone') {
+      if (strVal && !isValidPhone(strVal)) {
+        throw new Error(`Invalid phone number in ${label}.`);
+      }
+      sanitizedDetails[key] = strVal;
+    } else {
+      sanitizedDetails[key] = strVal;
+    }
+  }
+
+  if (!emailValue) {
+    const fallbackEmail =
+      typeof respondentDetails.email === 'string'
+        ? respondentDetails.email.trim().toLowerCase()
+        : '';
+    if (!isValidEmail(fallbackEmail)) {
+      throw new Error('A valid email address is required.');
+    }
+    emailValue = fallbackEmail;
+    sanitizedDetails.email = fallbackEmail;
+  }
+
+  let emailHash = '';
+  if (quiz.attemptLimitPerEmail) {
+    emailHash = await sha256Hex(`${quizId}:${emailValue}`);
+    const lockSnap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
+    if (lockSnap.exists()) {
+      throw new Error('A response has already been submitted for this email address.');
+    }
+  }
+
+  const questions: QuestionDoc[] = qSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      text: String(data.text || ''),
+      type: data.type,
+      points: Number(data.points ?? 0),
+      negativePoints: Number(data.negativePoints ?? 0),
+      timeLimitSeconds: Number(data.timeLimitSeconds ?? 0),
+      imageUrl: String(data.imageUrl || ''),
+      position: Number(data.position ?? 0),
+      publicOptions: (data.publicOptions as QuestionDoc['publicOptions']) || [],
+    };
   });
-  return res.data;
+
+  const totalPoints = questions.reduce((sum, q) => sum + Math.max(0, q.points), 0);
+  const cleanDeviceInfo = {
+    browser: (deviceInfo?.browser || 'Unknown').slice(0, 80),
+    os: (deviceInfo?.os || 'Unknown').slice(0, 80),
+    userAgent: (deviceInfo?.userAgent || '').slice(0, 300),
+  };
+
+  const responseRef = doc(db, 'quizzes', quizId, 'responses', sessionId);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  ops.push((b) =>
+    b.set(responseRef, {
+      respondentDetails: sanitizedDetails,
+      email: emailValue,
+      score: 0,
+      totalPoints,
+      percentage: 0,
+      passed: false,
+      rank: 0,
+      graded: false,
+      startedAt: Timestamp.fromMillis(startedAtMs),
+      submittedAt: serverTimestamp(),
+      durationSeconds,
+      attemptNumber: 1,
+      sessionId,
+      tabSwitchCount: Math.max(0, Math.min(9999, Math.floor(Number(tabSwitchCount) || 0))),
+      deviceInfo: cleanDeviceInfo,
+    })
+  );
+
+  if (quiz.attemptLimitPerEmail && emailHash) {
+    ops.push((b) =>
+      b.set(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash), {
+        createdAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const q of questions) {
+    const draft = answers[q.id];
+    const validOptionIds = new Set(q.publicOptions.map((o) => o.id));
+    const selectedOptionIds = Array.isArray(draft?.selectedOptionIds)
+      ? Array.from(
+          new Set(
+            draft.selectedOptionIds.filter(
+              (id): id is string => typeof id === 'string' && validOptionIds.has(id)
+            )
+          )
+        )
+      : [];
+    const text = typeof draft?.text === 'string' ? draft.text.slice(0, 2000) : '';
+
+    ops.push((b) =>
+      b.set(doc(db, 'quizzes', quizId, 'responses', sessionId, 'answers', q.id), {
+        selectedOptionIds,
+        text,
+        isCorrect: false,
+        pointsAwarded: 0,
+      })
+    );
+  }
+
+  try {
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + 400)) {
+        op(batch);
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error(
+        'This quiz is no longer accepting submissions (it may have been paused, closed, or already submitted).'
+      );
+    }
+    throw err;
+  }
+
+  return {
+    responseId: sessionId,
+    thankYouMessage: quiz.thankYouMessage || 'Thank you for completing this assessment.',
+    resultMessage: quiz.resultMessage || '',
+    showScoreImmediately: false,
+    showAnswersAfterSubmit: false,
+    pendingGrading: true,
+  };
+}
+
+const inFlightGrading = new Map<string, Promise<boolean>>();
+
+export async function gradePendingResponsesForQuiz(quizId: string): Promise<boolean> {
+  const existing = inFlightGrading.get(quizId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const [quizSnap, qSnap, akSnap, respSnap] = await Promise.all([
+        getDoc(doc(db, 'quizzes', quizId)),
+        getDocs(query(collection(db, 'quizzes', quizId, 'questions'), orderBy('position', 'asc'))),
+        getDocs(collection(db, 'quizzes', quizId, 'answerKeys')),
+        getDocs(query(collection(db, 'quizzes', quizId, 'responses'), orderBy('submittedAt', 'asc'))),
+      ]);
+
+      if (!quizSnap.exists()) return false;
+      const quiz = mapQuizDoc(quizSnap.id, quizSnap.data());
+
+      const ungradedDocs = respSnap.docs.filter((d) => d.data().graded === false);
+      const countMismatch = quiz.responseCount !== respSnap.size;
+      if (ungradedDocs.length === 0 && !countMismatch) {
+        return false;
+      }
+
+      const questions = qSnap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          type: String(data.type || 'single'),
+          points: Math.max(0, Number(data.points ?? 0)),
+          negativePoints: Math.max(0, Number(data.negativePoints ?? 0)),
+        };
+      });
+
+      const akMap = new Map<string, AnswerKeyDoc>();
+      for (const d of akSnap.docs) {
+        const data = d.data();
+        akMap.set(d.id, {
+          id: d.id,
+          type: data.type,
+          correctOptionIds: Array.isArray(data.correctOptionIds)
+            ? data.correctOptionIds.map(String)
+            : [],
+          correctText: String(data.correctText || ''),
+        });
+      }
+
+      const emailCounts = new Map<string, number>();
+      const computedByRespId = new Map<
+        string,
+        { score: number; totalPoints: number; percentage: number; passed: boolean; attemptNumber: number; needsGradeUpdate: boolean }
+      >();
+
+      const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+      for (const rDoc of respSnap.docs) {
+        const rData = rDoc.data();
+        const email = String(rData.email || '').trim().toLowerCase();
+        const attemptNumber = (emailCounts.get(email) || 0) + 1;
+        emailCounts.set(email, attemptNumber);
+
+        if (rData.graded !== false) {
+          computedByRespId.set(rDoc.id, {
+            score: Number(rData.score ?? 0),
+            totalPoints: Number(rData.totalPoints ?? 0),
+            percentage: Number(rData.percentage ?? 0),
+            passed: Boolean(rData.passed),
+            attemptNumber: Number(rData.attemptNumber ?? attemptNumber),
+            needsGradeUpdate: false,
+          });
+          continue;
+        }
+
+        const ansSnap = await getDocs(
+          collection(db, 'quizzes', quizId, 'responses', rDoc.id, 'answers')
+        );
+        const ansMap = new Map<string, { selectedOptionIds: string[]; text: string }>();
+        for (const aDoc of ansSnap.docs) {
+          const aData = aDoc.data();
+          ansMap.set(aDoc.id, {
+            selectedOptionIds: Array.isArray(aData.selectedOptionIds)
+              ? aData.selectedOptionIds.map(String)
+              : [],
+            text: String(aData.text || ''),
+          });
+        }
+
+        let totalPoints = 0;
+        let rawScore = 0;
+
+        for (const q of questions) {
+          totalPoints += q.points;
+          const submitted = ansMap.get(q.id) || { selectedOptionIds: [], text: '' };
+          const ak = akMap.get(q.id);
+
+          let isCorrect = false;
+          let wasAnswered = false;
+
+          if (ak) {
+            if (q.type === 'short') {
+              const sub = submitted.text.trim().toLowerCase();
+              const exp = ak.correctText.trim().toLowerCase();
+              wasAnswered = sub.length > 0;
+              isCorrect = wasAnswered && exp.length > 0 && sub === exp;
+            } else if (q.type === 'multiple') {
+              wasAnswered = submitted.selectedOptionIds.length > 0;
+              const expSet = new Set(ak.correctOptionIds);
+              isCorrect =
+                wasAnswered &&
+                expSet.size > 0 &&
+                submitted.selectedOptionIds.length === expSet.size &&
+                submitted.selectedOptionIds.every((id) => expSet.has(id));
+            } else {
+              wasAnswered = submitted.selectedOptionIds.length > 0;
+              isCorrect =
+                submitted.selectedOptionIds.length === 1 &&
+                ak.correctOptionIds.includes(submitted.selectedOptionIds[0]);
+            }
+          }
+
+          let pointsAwarded = 0;
+          if (isCorrect) pointsAwarded = q.points;
+          else if (wasAnswered && q.negativePoints > 0) pointsAwarded = -q.negativePoints;
+
+          rawScore += pointsAwarded;
+
+          if (ansMap.has(q.id)) {
+            ops.push((b) =>
+              b.update(doc(db, 'quizzes', quizId, 'responses', rDoc.id, 'answers', q.id), {
+                isCorrect,
+                pointsAwarded,
+              })
+            );
+          }
+        }
+
+        const roundedScore = Math.round(rawScore * 100) / 100;
+        const percentage =
+          totalPoints > 0
+            ? Math.max(0, Math.round((roundedScore / totalPoints) * 10000) / 100)
+            : 0;
+        const passed = percentage >= quiz.passPercent;
+
+        computedByRespId.set(rDoc.id, {
+          score: roundedScore,
+          totalPoints,
+          percentage,
+          passed,
+          attemptNumber,
+          needsGradeUpdate: true,
+        });
+      }
+
+      const allScores = Array.from(computedByRespId.values()).map((v) => v.score);
+      for (const rDoc of respSnap.docs) {
+        const comp = computedByRespId.get(rDoc.id);
+        if (!comp) continue;
+        const rank = allScores.filter((s) => s > comp.score).length + 1;
+        const currentRank = Number(rDoc.data().rank ?? 0);
+
+        if (comp.needsGradeUpdate) {
+          ops.push((b) =>
+            b.update(rDoc.ref, {
+              score: comp.score,
+              totalPoints: comp.totalPoints,
+              percentage: comp.percentage,
+              passed: comp.passed,
+              rank,
+              graded: true,
+              attemptNumber: comp.attemptNumber,
+            })
+          );
+        } else if (currentRank !== rank) {
+          ops.push((b) =>
+            b.update(rDoc.ref, {
+              rank,
+            })
+          );
+        }
+      }
+
+      if (countMismatch) {
+        ops.push((b) =>
+          b.update(doc(db, 'quizzes', quizId), {
+            responseCount: respSnap.size,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const op of ops.slice(i, i + 400)) {
+          op(batch);
+        }
+        await batch.commit();
+      }
+
+      return ops.length > 0;
+    } finally {
+      inFlightGrading.delete(quizId);
+    }
+  })();
+
+  inFlightGrading.set(quizId, task);
+  return task;
 }
 
 export function gradePreviewLocally(

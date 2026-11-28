@@ -111,7 +111,7 @@
     },
     "AnswerKey": {
       "title": "AnswerKey",
-      "description": "Owner-only and Cloud-Function-only answer key for grading",
+      "description": "Owner-only answer key for grading responses in the owner workspace",
       "type": "object",
       "properties": {
         "type": { "type": "string", "enum": ["single", "multiple", "truefalse", "short"] },
@@ -136,9 +136,18 @@
       },
       "required": ["label", "type", "required", "enabled", "position", "options", "isDefault", "key"]
     },
+    "AttemptLock": {
+      "title": "AttemptLock",
+      "description": "Opaque SHA-256 lock document keyed by email hash to enforce one attempt per email without exposing respondent emails",
+      "type": "object",
+      "properties": {
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdAt"]
+    },
     "Response": {
       "title": "Response",
-      "description": "Graded student submission written only by the Cloud Function",
+      "description": "Student submission created ungraded at submit time and graded by the quiz owner",
       "type": "object",
       "properties": {
         "respondentDetails": { "type": "object" },
@@ -148,6 +157,7 @@
         "percentage": { "type": "number" },
         "passed": { "type": "boolean" },
         "rank": { "type": "number" },
+        "graded": { "type": "boolean" },
         "startedAt": { "type": "string", "format": "date-time" },
         "submittedAt": { "type": "string", "format": "date-time" },
         "durationSeconds": { "type": "number" },
@@ -164,6 +174,7 @@
         "percentage",
         "passed",
         "rank",
+        "graded",
         "startedAt",
         "submittedAt",
         "durationSeconds",
@@ -175,7 +186,7 @@
     },
     "ResponseAnswer": {
       "title": "ResponseAnswer",
-      "description": "Per-question graded answer written only by the Cloud Function",
+      "description": "Per-question student answer created ungraded at submit time and scored by the quiz owner",
       "type": "object",
       "properties": {
         "selectedOptionIds": { "type": "array" },
@@ -211,7 +222,7 @@
     },
     "/slugs/{slug}": {
       "schema": { "$ref": "#/entities/SlugMapping" },
-      "description": "Unique 6-character slug to quizId mapping"
+      "description": "Unique slug to quizId mapping and redirect records"
     },
     "/quizzes/{quizId}/questions/{questionId}": {
       "schema": { "$ref": "#/entities/Question" },
@@ -223,19 +234,23 @@
     },
     "/quizzes/{quizId}/answerKeys/{questionId}": {
       "schema": { "$ref": "#/entities/AnswerKey" },
-      "description": "Owner-only answer keys for server-side grading"
+      "description": "Owner-only answer keys for grading"
     },
     "/quizzes/{quizId}/formFields/{fieldId}": {
       "schema": { "$ref": "#/entities/FormField" },
       "description": "Respondent form fields for a quiz"
     },
+    "/quizzes/{quizId}/attemptLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/AttemptLock" },
+      "description": "Email-hash locks preventing duplicate attempts on single-attempt quizzes"
+    },
     "/quizzes/{quizId}/responses/{responseId}": {
       "schema": { "$ref": "#/entities/Response" },
-      "description": "Graded student responses (Cloud Function writes only)"
+      "description": "Student submissions (created ungraded by students on open quizzes; read, graded, and deleted only by quiz owner)"
     },
     "/quizzes/{quizId}/responses/{responseId}/answers/{questionId}": {
       "schema": { "$ref": "#/entities/ResponseAnswer" },
-      "description": "Per-question graded student answers"
+      "description": "Per-question student answers (created ungraded by students; read, graded, and deleted only by quiz owner)"
     },
     "/audit_log/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

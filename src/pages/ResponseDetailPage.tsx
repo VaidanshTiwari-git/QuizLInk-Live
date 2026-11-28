@@ -7,7 +7,11 @@ import { OwnerBackButton } from '../components/OwnerBackButton';
 import { FullPageSpinner } from '../components/Spinner';
 import { useOwnerNavigation } from '../context/OwnerNavigationContext';
 import { useAuth } from '../firebase/authContext';
-import { deleteSingleResponse, getResponseDetail } from '../firebase/quizService';
+import {
+  deleteSingleResponse,
+  getResponseDetail,
+  gradePendingResponsesForQuiz,
+} from '../firebase/quizService';
 import {
   AnswerKeyDoc,
   FormFieldDoc,
@@ -47,11 +51,18 @@ export const ResponseDetailPage: React.FC = () => {
 
     (async () => {
       try {
-        const res = await getResponseDetail(quizId, responseId);
+        let res = await getResponseDetail(quizId, responseId);
         if (!res || res.quiz.ownerId !== user.uid) {
           setError('Response not found or access denied.');
           setLoading(false);
           return;
+        }
+        if (res.response.graded === false) {
+          const didGrade = await gradePendingResponsesForQuiz(quizId);
+          if (didGrade) {
+            const refreshed = await getResponseDetail(quizId, responseId);
+            if (refreshed) res = refreshed;
+          }
         }
         setData(res);
         setLoading(false);

@@ -33,6 +33,7 @@ import { useAuth } from '../firebase/authContext';
 import {
   getAllResponseAnswers,
   getQuizBuilderData,
+  gradePendingResponsesForQuiz,
   logAuditEvent,
   subscribeQuizResponses,
 } from '../firebase/quizService';
@@ -161,6 +162,21 @@ export const ResponsesPage: React.FC = () => {
           }
           setResponses(list);
           setLoading(false);
+
+          if (list.some((r) => r.graded === false) || meta.quiz.responseCount !== list.length) {
+            gradePendingResponsesForQuiz(quizId)
+              .then((didGrade) => {
+                if (didGrade) {
+                  getAllResponseAnswers(
+                    quizId,
+                    list.map((r) => r.id)
+                  )
+                    .then((refetched) => setAnswersMap((prev) => ({ ...prev, ...refetched })))
+                    .catch(() => undefined);
+                }
+              })
+              .catch((err) => console.error('Failed to grade pending responses:', err));
+          }
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load responses.');

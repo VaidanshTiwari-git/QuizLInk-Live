@@ -1,8 +1,7 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Auth, getAuth } from 'firebase/auth';
 import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
-import { connectFunctionsEmulator, Functions, getFunctions } from 'firebase/functions';
-import { FirebaseStorage, getStorage } from 'firebase/storage';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 function readViteEnv(value: string | undefined): string {
   const trimmed = (value || '').trim();
@@ -19,14 +18,30 @@ function readViteEnv(value: string | undefined): string {
   return trimmed;
 }
 
-export const firebaseConfig = {
+const envConfig = {
   apiKey: readViteEnv(import.meta.env.VITE_FIREBASE_API_KEY),
   authDomain: readViteEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
   projectId: readViteEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
-  storageBucket: readViteEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
   messagingSenderId: readViteEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
   appId: readViteEnv(import.meta.env.VITE_FIREBASE_APP_ID),
 };
+
+const hasFullEnvConfig = Boolean(
+  envConfig.apiKey &&
+    envConfig.authDomain &&
+    envConfig.projectId &&
+    envConfig.appId
+);
+
+export const firebaseConfig = hasFullEnvConfig
+  ? envConfig
+  : {
+      apiKey: firebaseAppletConfig.apiKey || '',
+      authDomain: firebaseAppletConfig.authDomain || '',
+      projectId: firebaseAppletConfig.projectId || '',
+      messagingSenderId: firebaseAppletConfig.messagingSenderId || '',
+      appId: firebaseAppletConfig.appId || '',
+    };
 
 const REQUIRED_ENV_PAIRS: ReadonlyArray<[keyof typeof firebaseConfig, string]> = [
   ['apiKey', 'VITE_FIREBASE_API_KEY'],
@@ -41,17 +56,13 @@ export const missingFirebaseEnvKeys = REQUIRED_ENV_PAIRS.filter(
 
 export const isFirebaseConfigured = missingFirebaseEnvKeys.length === 0;
 
-export const firestoreDatabaseId =
-  readViteEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) || '(default)';
-
-export const functionsRegion =
-  readViteEnv(import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION) || 'us-central1';
+export const firestoreDatabaseId = hasFullEnvConfig
+  ? readViteEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) || '(default)'
+  : firebaseAppletConfig.firestoreDatabaseId || '(default)';
 
 let appInstance: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
 let authInstance: Auth | null = null;
-let functionsInstance: Functions | null = null;
-let storageInstance: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   appInstance = initializeApp(firebaseConfig);
@@ -60,34 +71,11 @@ if (isFirebaseConfigured) {
       ? getFirestore(appInstance, firestoreDatabaseId)
       : getFirestore(appInstance);
   authInstance = getAuth(appInstance);
-  functionsInstance = getFunctions(appInstance, functionsRegion);
-
-  try {
-    if (firebaseConfig.storageBucket) {
-      storageInstance = getStorage(appInstance);
-      storageInstance.maxUploadRetryTime = 6000;
-      storageInstance.maxOperationRetryTime = 6000;
-    }
-  } catch {
-    storageInstance = null;
-  }
-
-  const emulatorUrl = readViteEnv(import.meta.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_URL);
-  if (emulatorUrl) {
-    try {
-      const parsed = new URL(emulatorUrl);
-      connectFunctionsEmulator(functionsInstance, parsed.hostname, Number(parsed.port) || 5001);
-    } catch {
-      // Ignore malformed emulator URL
-    }
-  }
 }
 
 export const firebaseApp = appInstance;
 export const db = dbInstance as Firestore;
 export const auth = authInstance as Auth;
-export const functions = functionsInstance as Functions;
-export const storage = storageInstance;
 
 export async function testConnection(): Promise<void> {
   if (!isFirebaseConfigured || !dbInstance) {

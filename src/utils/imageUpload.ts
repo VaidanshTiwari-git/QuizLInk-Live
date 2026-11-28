@@ -1,14 +1,5 @@
-import {
-  deleteObject,
-  getDownloadURL,
-  listAll,
-  ref,
-  uploadBytesResumable,
-} from 'firebase/storage';
-import { storage } from '../firebase/config';
-
 export const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const MAX_INLINE_FALLBACK_BYTES = 300 * 1024; // 300 KB
+export const MAX_COMPRESSED_DATA_BYTES = 300 * 1024; // 300 KB
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -16,16 +7,6 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/webp',
   'image/gif',
 ]);
-
-export const STORAGE_UNAVAILABLE_MESSAGE =
-  'Image upload needs Firebase Storage. Use an image link instead, or ask the admin to enable Storage.';
-
-export class StorageUnavailableError extends Error {
-  constructor(message = STORAGE_UNAVAILABLE_MESSAGE) {
-    super(message);
-    this.name = 'StorageUnavailableError';
-  }
-}
 
 export function validateImageFile(file: File): string | null {
   const mime = (file.type || '').toLowerCase();
@@ -81,12 +62,11 @@ export async function compressAndResizeImage(
   const mime = (file.type || '').toLowerCase();
   const img = await loadImageElement(file);
 
-  // Preserve animated GIFs when already within target dimensions and size
   if (
     mime === 'image/gif' &&
     img.naturalWidth <= options.maxWidth &&
     (!options.targetMaxBytes || file.size <= options.targetMaxBytes) &&
-    file.size <= 2 * 1024 * 1024
+    file.size <= MAX_COMPRESSED_DATA_BYTES
   ) {
     return { blob: file, contentType: 'image/gif', ext: 'gif' };
   }
@@ -109,13 +89,12 @@ export async function compressAndResizeImage(
   }
   ctx.drawImage(img, 0, 0, width, height);
 
-  // Prefer WebP for best compression/alpha support, fallback to JPEG if needed
-  const preferredMime = mime === 'image/png' ? 'image/webp' : mime === 'image/webp' ? 'image/webp' : 'image/jpeg';
+  const preferredMime =
+    mime === 'image/png' ? 'image/webp' : mime === 'image/webp' ? 'image/webp' : 'image/jpeg';
   let contentType = preferredMime;
   let ext = contentType === 'image/webp' ? 'webp' : 'jpg';
 
   let blob = await canvasToBlob(canvas, contentType, 0.85);
-  // Fallback if browser doesn't support WebP encoding (e.g., older Safari returns image/png)
   if (blob.type !== contentType) {
     contentType = mime === 'image/png' ? 'image/png' : 'image/jpeg';
     ext = contentType === 'image/png' ? 'png' : 'jpg';
@@ -138,16 +117,17 @@ export async function compressAndResizeImage(
       canvas.height = targetH;
       ctx.clearRect(0, 0, targetW, targetH);
       ctx.drawImage(img, 0, 0, targetW, targetH);
-      const candidate = await canvasToBlob(canvas, contentType === 'image/webp' ? 'image/webp' : fallbackType, step.quality);
-      if (candidate.size <= options.targetMaxBytes) {
-        blob = candidate;
-        contentType = candidate.type || fallbackType;
-        ext = contentType === 'image/webp' ? 'webp' : 'jpg';
-        break;
-      }
+      const candidate = await canvasToBlob(
+        canvas,
+        contentType === 'image/webp' ? 'image/webp' : fallbackType,
+        step.quality
+      );
       blob = candidate;
       contentType = candidate.type || fallbackType;
       ext = contentType === 'image/webp' ? 'webp' : 'jpg';
+      if (candidate.size <= options.targetMaxBytes) {
+        break;
+      }
     }
   }
 
@@ -169,148 +149,20 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export async function createInlineFallbackDataUrl(
+export async function createCompressedImageDataUrl(
   file: File,
   maxWidth: number
 ): Promise<string> {
   const { blob } = await compressAndResizeImage(file, {
     maxWidth: Math.min(maxWidth, 1000),
-    targetMaxBytes: MAX_INLINE_FALLBACK_BYTES,
+    targetMaxBytes: MAX_COMPRESSED_DATA_BYTES,
   });
-  if (blob.size > MAX_INLINE_FALLBACK_BYTES) {
+  if (blob.size > MAX_COMPRESSED_DATA_BYTES) {
     throw new Error('Image is still larger than 300 KB after compression. Please use an image URL.');
   }
   const dataUrl = await blobToDataUrl(blob);
   if (dataUrl.length > 420_000) {
-    throw new Error('Encoded image exceeds the 300 KB fallback limit. Please choose a smaller image.');
+    throw new Error('Encoded image exceeds the 300 KB limit. Please choose a smaller image or paste a URL.');
   }
   return dataUrl;
-}
-
-function isStorageUnavailableFirebaseError(err: unknown): boolean {
-  const code = (err as { code?: string })?.code || '';
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return (
-    code === 'storage/bucket-not-found' ||
-    code === 'storage/project-not-found' ||
-    code === 'storage/unknown' ||
-    code === 'storage/retry-limit-exceeded' ||
-    code === 'storage/unauthenticated' ||
-    code === 'storage/unauthorized' ||
-    msg.includes('not found') ||
-    msg.includes('cors') ||
-    msg.includes('network') ||
-    msg.includes('retry') ||
-    msg.includes('bucket') ||
-    msg.includes('404')
-  );
-}
-
-export async function uploadQuizImageToStorage(params: {
-  ownerId: string;
-  quizId: string;
-  slotPath: string; // e.g., 'theme/logo' or 'questions/q_123'
-  file: File;
-  maxWidth: number;
-  onProgress?: (percent: number) => void;
-}): Promise<string> {
-  if (!storage) {
-    throw new StorageUnavailableError();
-  }
-
-  const { blob, contentType, ext } = await compressAndResizeImage(params.file, {
-    maxWidth: params.maxWidth,
-  });
-
-  const fullPath = `quizzes/${params.ownerId}/${params.quizId}/${params.slotPath}.${ext}`;
-  const storageRef = ref(storage, fullPath);
-
-  return new Promise<string>((resolve, reject) => {
-    let settled = false;
-    const task = uploadBytesResumable(storageRef, blob, {
-      contentType,
-      cacheControl: 'public,max-age=31536000',
-      customMetadata: {
-        ownerId: params.ownerId,
-        quizId: params.quizId,
-      },
-    });
-
-    // Guard against hanging retries if Storage bucket does not exist or CORS blocks
-    const timeoutId = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        try {
-          task.cancel();
-        } catch {
-          // ignore
-        }
-        reject(new StorageUnavailableError());
-      }
-    }, 9000);
-
-    task.on(
-      'state_changed',
-      (snapshot) => {
-        if (snapshot.totalBytes > 0) {
-          const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-          params.onProgress?.(pct);
-        }
-      },
-      (err) => {
-        clearTimeout(timeoutId);
-        if (settled) return;
-        settled = true;
-        if (isStorageUnavailableFirebaseError(err)) {
-          reject(new StorageUnavailableError());
-        } else {
-          reject(err instanceof Error ? err : new Error('Image upload failed.'));
-        }
-      },
-      async () => {
-        clearTimeout(timeoutId);
-        if (settled) return;
-        settled = true;
-        try {
-          const url = await getDownloadURL(task.snapshot.ref);
-          params.onProgress?.(100);
-          resolve(url);
-        } catch (err) {
-          if (isStorageUnavailableFirebaseError(err)) {
-            reject(new StorageUnavailableError());
-          } else {
-            reject(err instanceof Error ? err : new Error('Unable to get uploaded image URL.'));
-          }
-        }
-      }
-    );
-  });
-}
-
-export async function deleteStorageImageByUrl(url: string): Promise<void> {
-  if (!storage || !url) return;
-  if (!url.includes('firebasestorage.googleapis.com')) return;
-  try {
-    const fileRef = ref(storage, url);
-    await deleteObject(fileRef);
-  } catch {
-    // Best-effort cleanup; ignore missing files or disabled Storage
-  }
-}
-
-async function deleteFolderRecursively(folderRef: ReturnType<typeof ref>): Promise<void> {
-  const res = await listAll(folderRef);
-  await Promise.all([
-    ...res.items.map((item) => deleteObject(item).catch(() => undefined)),
-    ...res.prefixes.map((sub) => deleteFolderRecursively(sub)),
-  ]);
-}
-
-export async function deleteQuizStorageFolder(ownerId: string, quizId: string): Promise<void> {
-  if (!storage) return;
-  try {
-    await deleteFolderRecursively(ref(storage, `quizzes/${ownerId}/${quizId}`));
-  } catch {
-    // Ignore when Storage is disabled or folder does not exist
-  }
 }

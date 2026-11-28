@@ -114,6 +114,7 @@ export interface QuizResponseDoc {
   sessionId: string;
   tabSwitchCount: number;
   deviceInfo: DeviceInfo;
+  graded?: boolean;
 }
 
 export interface ResponseAnswerDoc {
@@ -149,6 +150,7 @@ export interface SubmissionResult {
   passPercent?: number;
   answerReview?: AnswerReviewItem[];
   isPreview?: boolean;
+  pendingGrading?: boolean;
 }
 
 export interface StudentAnswerDraft {

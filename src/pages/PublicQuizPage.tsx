@@ -18,11 +18,11 @@ import { SafeImage } from '../components/SafeImage';
 import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useAuth } from '../firebase/authContext';
 import {
+  checkEmailAttemptLocked,
   getOwnerPreviewQuiz,
   getPublicQuizBySlug,
   gradePreviewLocally,
-  lockQuizQuestionStep,
-  submitQuizToCloudFunction,
+  submitQuizInApp,
 } from '../firebase/quizService';
 import {
   EditableQuestion,
@@ -163,7 +163,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const [animatedPercent, setAnimatedPercent] = useState(0);
   const submittedOnceRef = useRef(false);
   const answersRef = useRef<Record<string, StudentAnswerDraft>>(answers);
-  const pendingLocksRef = useRef<Set<Promise<void>>>(new Set());
 
   useEffect(() => {
     answersRef.current = answers;
@@ -380,11 +379,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     setSubmitError(null);
 
     try {
-      // Wait for any in-flight forward-step locks from earlier questions to settle first
-      if (pendingLocksRef.current.size > 0) {
-        await Promise.allSettled(Array.from(pendingLocksRef.current));
-      }
-
       const latestAnswers = answersRef.current;
 
       if (isPreview) {
@@ -400,7 +394,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       }
 
       const deviceInfo = parseUserAgent(navigator.userAgent || '');
-      const res = await submitQuizToCloudFunction({
+      const res = await submitQuizInApp({
         quizId: quiz.id,
         accessCode: verifiedAccessCode,
         sessionId,
@@ -416,28 +410,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       setStage('result');
     } catch (err: unknown) {
       submittedOnceRef.current = false;
-      const errObj = err as { code?: string; message?: string };
-      const rawMsg = (errObj?.message || '').trim();
-      const lowerMsg = rawMsg.toLowerCase();
-
-      if (
-        errObj?.code === 'functions/not-found' ||
-        lowerMsg.includes('not-found') ||
-        lowerMsg.includes('failed to fetch') ||
-        lowerMsg.includes('network')
-      ) {
-        setSubmitError(
-          'Live grading Cloud Function (submitQuizResponse) is not deployed on this Firebase project yet. Deploy functions with "firebase deploy --only functions", or use Preview mode as the organizer.'
-        );
-      } else if (
-        errObj?.code === 'functions/internal' ||
-        lowerMsg === 'internal' ||
-        lowerMsg.startsWith('internal')
-      ) {
-        setSubmitError('Something went wrong while submitting. Please tap Submit again.');
-      } else {
-        setSubmitError(rawMsg || 'Something went wrong while submitting. Please tap Submit again.');
-      }
+      const rawMsg = err instanceof Error ? err.message.trim() : String(err);
+      setSubmitError(rawMsg || 'Something went wrong while submitting. Please tap Submit again.');
     } finally {
       setSubmitting(false);
     }
@@ -506,29 +480,11 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       return;
     }
 
-    const currentAns = answersRef.current[qId] || { selectedOptionIds: [], text: '' };
-
     // Lock current question permanently
     setLockedQuestionIds((prev) => (prev.includes(qId) ? prev : [...prev, qId]));
 
-    if (!isPreview) {
-      const lockPromise = lockQuizQuestionStep({
-        quizId: quiz.id,
-        sessionId,
-        questionId: qId,
-        answer: currentAns,
-      })
-        .catch(() => {
-          // Final submit grades and enforces all answers safely
-        })
-        .finally(() => {
-          pendingLocksRef.current.delete(lockPromise);
-        });
-      pendingLocksRef.current.add(lockPromise);
-    }
-
     setCurrentIdx((i) => i + 1);
-  }, [quiz, currentQuestion, submitting, currentIdx, questions.length, isPreview, sessionId, handleSubmitFinal]);
+  }, [quiz, currentQuestion, submitting, currentIdx, questions.length, handleSubmitFinal]);
 
   // Optional per-question timer (forward-only)
   useEffect(() => {
@@ -564,19 +520,25 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     }
   };
 
-  const handleStartQuiz = (e: React.FormEvent) => {
+  const handleStartQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consentChecked) return;
+    if (!consentChecked || !quiz) return;
 
     const errors: Record<string, string> = {};
+    let emailFieldKey = 'email';
+    let emailVal = '';
     for (const f of formFields) {
       const val = (respondentDetails[f.key] || '').trim();
       if ((f.required || f.type === 'email') && !val) {
         errors[f.key] = `${f.label} is required.`;
         continue;
       }
-      if (f.type === 'email' && !isValidEmail(val)) {
-        errors[f.key] = 'Please enter a valid email address.';
+      if (f.type === 'email') {
+        emailFieldKey = f.key;
+        emailVal = val;
+        if (!isValidEmail(val)) {
+          errors[f.key] = 'Please enter a valid email address.';
+        }
       } else if (f.type === 'phone' && val && !isValidPhone(val)) {
         errors[f.key] = 'Enter 7 to 15 digits (optional + prefix).';
       }
@@ -584,6 +546,20 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
 
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
+
+    if (quiz.attemptLimitPerEmail && !isPreview && emailVal) {
+      try {
+        const alreadyLocked = await checkEmailAttemptLocked(quiz.id, emailVal);
+        if (alreadyLocked) {
+          setFieldErrors({
+            [emailFieldKey]: 'A response has already been submitted for this email address.',
+          });
+          return;
+        }
+      } catch {
+        // Proceed; server rules & submit check enforce on final submission
+      }
+    }
 
     setStartedAtMs(Date.now());
     setCurrentIdx(0);
@@ -1183,6 +1159,11 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
               {result.resultMessage && (
                 <p className="text-sm leading-relaxed opacity-85 max-w-md mx-auto">
                   {result.resultMessage}
+                </p>
+              )}
+              {result.pendingGrading && (
+                <p className="text-xs leading-relaxed opacity-75 max-w-md mx-auto pt-1">
+                  Your submission has been recorded and will be graded by the organizer.
                 </p>
               )}
             </div>

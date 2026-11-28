@@ -174,10 +174,10 @@ export const LandingPage: React.FC = () => {
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3"
             >
               <Lock className="w-5 h-5 text-slate-700 dark:text-slate-300" />
-              <h3 className="font-semibold text-slate-900 dark:text-white">Server-side answer keys</h3>
+              <h3 className="font-semibold text-slate-900 dark:text-white">Owner-only answer keys</h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Answer keys are stored in an owner-only subcollection and graded inside a Firebase Cloud
-                Function. Correct answers stay hidden until you allow them.
+                Answer keys are stored in an owner-only subcollection and graded inside your
+                organizer workspace. Correct answers stay hidden from students.
               </p>
             </div>
 
@@ -233,7 +233,7 @@ export const LandingPage: React.FC = () => {
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 py-6 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <span>QuizLink — Assessment Builder & Automated Grading</span>
-          <span>Powered by Firebase Authentication, Cloud Firestore & Cloud Functions</span>
+          <span>Powered by Firebase Authentication &amp; Cloud Firestore</span>
         </div>
       </footer>
     </div>

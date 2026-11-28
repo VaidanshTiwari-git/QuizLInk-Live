@@ -21,6 +21,7 @@ import {
   createNewQuiz,
   deleteQuizCompletely,
   duplicateQuiz,
+  gradePendingResponsesForQuiz,
   subscribeOwnerQuizzes,
 } from '../firebase/quizService';
 import { QuizDoc, QuizStatus } from '../types/quiz';
@@ -97,6 +98,11 @@ export const DashboardPage: React.FC = () => {
     const unsub = subscribeOwnerQuizzes(user.uid, (list) => {
       setQuizzes(list);
       setLoading(false);
+      for (const q of list) {
+        if (q.status !== 'draft') {
+          gradePendingResponsesForQuiz(q.id).catch(() => undefined);
+        }
+      }
     });
     return () => unsub();
   }, [user, authLoading, navigate]);

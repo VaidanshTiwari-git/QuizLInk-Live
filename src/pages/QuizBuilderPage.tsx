@@ -43,7 +43,6 @@ import {
   normalizeImageUrl,
   toDateTimeLocalValue,
 } from '../utils/format';
-import { deleteStorageImageByUrl } from '../utils/imageUpload';
 
 type BuilderTab = 'details' | 'questions' | 'formFields' | 'settings' | 'theme';
 const VALID_TABS: BuilderTab[] = ['details', 'questions', 'formFields', 'settings', 'theme'];
@@ -111,27 +110,11 @@ export const QuizBuilderPage: React.FC = () => {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
-  const [allowInlineImageFallback, setAllowInlineImageFallback] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('quizlink_inline_image_fallback') === '1';
-    } catch {
-      return false;
-    }
-  });
   const initializedRef = useRef(false);
   const isUploadingImages = uploadingCount > 0;
 
   const handleUploadStateChange = useCallback((uploading: boolean) => {
     setUploadingCount((c) => Math.max(0, c + (uploading ? 1 : -1)));
-  }, []);
-
-  const handleSetInlineFallback = useCallback((enabled: boolean) => {
-    setAllowInlineImageFallback(enabled);
-    try {
-      localStorage.setItem('quizlink_inline_image_fallback', enabled ? '1' : '0');
-    } catch {
-      // Ignore storage preference errors
-    }
   }, []);
 
   useEffect(() => {
@@ -441,10 +424,6 @@ export const QuizBuilderPage: React.FC = () => {
   };
 
   const handleDeleteQuestion = (index: number) => {
-    const removed = questions[index];
-    if (removed?.imageUrl) {
-      deleteStorageImageByUrl(removed.imageUrl).catch(() => undefined);
-    }
     setQuestions((prev) =>
       prev.filter((_, i) => i !== index).map((q, idx) => ({ ...q, position: idx }))
     );
@@ -809,12 +788,7 @@ export const QuizBuilderPage: React.FC = () => {
                     setTheme((prev) => ({ ...prev, welcomeCoverUrl: nextUrl }));
                     markDirty();
                   }}
-                  ownerId={user.uid}
-                  quizId={quizId}
-                  slotPath="theme/welcome-cover"
                   maxWidth={1600}
-                  allowInlineFallback={allowInlineImageFallback}
-                  onEnableInlineFallback={() => handleSetInlineFallback(true)}
                   onUploadStateChange={handleUploadStateChange}
                 />
               )}
@@ -1128,13 +1102,8 @@ export const QuizBuilderPage: React.FC = () => {
                         label="Question Image (optional)"
                         value={q.imageUrl}
                         onChange={(nextUrl) => handleUpdateQuestion(qIdx, { imageUrl: nextUrl })}
-                        ownerId={user.uid}
-                        quizId={quizId}
-                        slotPath={`questions/${q.id}`}
                         maxWidth={800}
                         placeholder="Direct link or Google Drive share link"
-                        allowInlineFallback={allowInlineImageFallback}
-                        onEnableInlineFallback={() => handleSetInlineFallback(true)}
                         onUploadStateChange={handleUploadStateChange}
                       />
                     )}
@@ -1547,26 +1516,6 @@ export const QuizBuilderPage: React.FC = () => {
                   />
                 </div>
               ))}
-              <div className="py-4 flex items-center justify-between gap-4">
-                <div>
-                  <label
-                    htmlFor="inline-image-fallback"
-                    className="text-sm font-medium text-slate-900 dark:text-slate-100"
-                  >
-                    Store uploaded images inside quiz when Firebase Storage is unavailable
-                  </label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Compresses uploaded images to 300 KB max so device uploads still work without Storage.
-                  </p>
-                </div>
-                <input
-                  id="inline-image-fallback"
-                  type="checkbox"
-                  checked={allowInlineImageFallback}
-                  onChange={(e) => handleSetInlineFallback(e.target.checked)}
-                  className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 shrink-0"
-                />
-              </div>
             </div>
           </section>
         )}
@@ -1755,12 +1704,7 @@ export const QuizBuilderPage: React.FC = () => {
                       setTheme((prev) => ({ ...prev, logoUrl: nextUrl }));
                       markDirty();
                     }}
-                    ownerId={user.uid}
-                    quizId={quizId}
-                    slotPath="theme/logo"
                     maxWidth={800}
-                    allowInlineFallback={allowInlineImageFallback}
-                    onEnableInlineFallback={() => handleSetInlineFallback(true)}
                     onUploadStateChange={handleUploadStateChange}
                   />
 
@@ -1772,12 +1716,7 @@ export const QuizBuilderPage: React.FC = () => {
                       setTheme((prev) => ({ ...prev, bannerUrl: nextUrl }));
                       markDirty();
                     }}
-                    ownerId={user.uid}
-                    quizId={quizId}
-                    slotPath="theme/banner"
                     maxWidth={1600}
-                    allowInlineFallback={allowInlineImageFallback}
-                    onEnableInlineFallback={() => handleSetInlineFallback(true)}
                     onUploadStateChange={handleUploadStateChange}
                   />
 
@@ -1789,26 +1728,9 @@ export const QuizBuilderPage: React.FC = () => {
                       setTheme((prev) => ({ ...prev, backgroundImageUrl: nextUrl }));
                       markDirty();
                     }}
-                    ownerId={user.uid}
-                    quizId={quizId}
-                    slotPath="theme/background"
                     maxWidth={1600}
-                    allowInlineFallback={allowInlineImageFallback}
-                    onEnableInlineFallback={() => handleSetInlineFallback(true)}
                     onUploadStateChange={handleUploadStateChange}
                   />
-
-                  <label className="flex items-start gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={allowInlineImageFallback}
-                      onChange={(e) => handleSetInlineFallback(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 mt-0.5 shrink-0"
-                    />
-                    <span className="text-xs text-slate-600 dark:text-slate-400">
-                      Store compressed images inside quiz if Firebase Storage is unavailable (max 300 KB each)
-                    </span>
-                  </label>
                 </>
               )}
             </div>
