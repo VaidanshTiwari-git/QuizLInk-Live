@@ -19,6 +19,17 @@ export function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+export function isValidHttpsUrl(url: string, allowEmpty = true): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return allowEmpty;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 const SAFE_RASTER_DATA_URL_REGEX = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
 export function isSafeImageSource(url: string): boolean {

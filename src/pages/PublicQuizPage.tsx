@@ -4,12 +4,16 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   Award,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
+  ExternalLink,
   Eye,
   Lock,
+  Mail,
   MessageSquare,
   PauseCircle,
+  Phone,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -48,6 +52,7 @@ import {
   formatDuration,
   isSafeImageSource,
   isValidEmail,
+  isValidHttpsUrl,
   isValidPhone,
   normalizeImageUrl,
   parseUserAgent,
@@ -121,6 +126,55 @@ const CountdownRingTimer: React.FC<{
   );
 };
 
+const OrganiserAvatar: React.FC<{
+  name: string;
+  photoUrl: string;
+  accentColor: string;
+  buttonTextColor: string;
+}> = ({ name, photoUrl, accentColor, buttonTextColor }) => {
+  const [failed, setFailed] = useState(false);
+  const safeSrc = useMemo(() => {
+    const norm = normalizeImageUrl(photoUrl);
+    return norm && isSafeImageSource(norm) ? norm : '';
+  }, [photoUrl]);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
+
+  const initials = useMemo(() => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'OR';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+  }, [name]);
+
+  if (safeSrc && !failed) {
+    return (
+      <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
+        <img
+          src={safeSrc}
+          alt={name}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover object-center"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="w-16 h-16 rounded-xl flex items-center justify-center font-semibold text-base shrink-0 select-none"
+      style={{ backgroundColor: accentColor, color: buttonTextColor }}
+      aria-hidden="true"
+    >
+      {initials}
+    </div>
+  );
+};
+
 export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   isPreviewRoute = false,
 }) => {
@@ -150,9 +204,13 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const [verifiedAccessCode, setVerifiedAccessCode] = useState('');
   const [accessCodeError, setAccessCodeError] = useState<string | null>(null);
 
-  // Entry form
+  // Entry form & Quiz rules gating
   const [respondentDetails, setRespondentDetails] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
+  const [rulesScrolledToBottom, setRulesScrolledToBottom] = useState(false);
+  const [rulesReadChecked, setRulesReadChecked] = useState(false);
+  const rulesScrollRef = useRef<HTMLDivElement | null>(null);
   const [consentChecked, setConsentChecked] = useState(false);
 
   // Forward-only Session & Quiz taking
@@ -238,6 +296,33 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   useEffect(() => {
     setBgImgFailed(false);
   }, [selectedArtworkUrl]);
+
+  const hasActiveRules = Boolean(quiz?.showQuizRules && quiz.quizRules?.trim());
+
+  useEffect(() => {
+    if (!rulesPanelOpen || !hasActiveRules) return;
+    const checkFit = () => {
+      const el = rulesScrollRef.current;
+      if (!el) return;
+      if (el.scrollHeight <= el.clientHeight + 8) {
+        setRulesScrolledToBottom(true);
+      }
+    };
+    const rafId = requestAnimationFrame(checkFit);
+    window.addEventListener('resize', checkFit);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', checkFit);
+    };
+  }, [rulesPanelOpen, hasActiveRules, quiz?.quizRules]);
+
+  const handleRulesScroll = () => {
+    const el = rulesScrollRef.current;
+    if (!el) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 10) {
+      setRulesScrolledToBottom(true);
+    }
+  };
 
   // Deter right-click, copy, drag, DevTools/save/print shortcuts, and PrintScreen on student quiz page
   useEffect(() => {
@@ -700,7 +785,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
 
   const handleStartQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consentChecked || !quiz) return;
+    if (!consentChecked || (hasActiveRules && !rulesReadChecked) || !quiz) return;
 
     const errors: Record<string, string> = {};
     let emailFieldKey = 'email';
@@ -859,6 +944,10 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   }
 
   const hasBgImg = Boolean(selectedArtworkUrl && !bgImgFailed);
+  const validOrganisers = (quiz.organisers || []).filter((org) => Boolean(org.name.trim()));
+  const validWhatsappUrl = isValidHttpsUrl(quiz.whatsappGroupUrl || '', false)
+    ? (quiz.whatsappGroupUrl || '').trim()
+    : '';
   const appearance = resolveQuizAppearance(quiz.theme, mode === 'dark');
   const {
     cardSurfaceClass,
@@ -1117,6 +1206,84 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 </div>
               </div>
 
+              {hasActiveRules && (
+                <div
+                  className={`rounded-xl border p-4 space-y-3 text-left ${optionIdleClass}`}
+                  style={optionIdleStyle}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <BookOpen className="w-4 h-4 shrink-0 mt-1" style={{ color: accentColor }} />
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-semibold">Quiz rules</h2>
+                        {!rulesPanelOpen && (
+                          <p
+                            className="text-xs opacity-80 mt-0.5 line-clamp-2 wrap-anywhere cursor-pointer"
+                            onClick={() => setRulesPanelOpen(true)}
+                          >
+                            {quiz.quizRules}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRulesPanelOpen((open) => !open)}
+                      className="w-full sm:w-auto px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold shrink-0 transition-opacity hover:opacity-95"
+                      style={{
+                        backgroundColor: buttonColor,
+                        color: buttonTextColor,
+                        fontFamily: fontFamilyCss,
+                      }}
+                    >
+                      {rulesPanelOpen ? 'Hide rules' : 'Read rules'}
+                    </button>
+                  </div>
+
+                  {rulesPanelOpen && (
+                    <div className="space-y-3 pt-2 border-t" style={dividerStyle}>
+                      <div
+                        ref={rulesScrollRef}
+                        onScroll={handleRulesScroll}
+                        tabIndex={0}
+                        aria-label="Full quiz rules"
+                        className="max-h-56 overflow-y-auto rounded-lg border p-3.5 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere bg-white/85 text-slate-900 border-slate-200/90"
+                      >
+                        {quiz.quizRules}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          className={`flex items-start gap-2.5 ${
+                            rulesScrolledToBottom ? 'cursor-pointer' : 'cursor-not-allowed opacity-65'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={rulesReadChecked}
+                            disabled={!rulesScrolledToBottom}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setRulesReadChecked(checked);
+                              if (!checked) {
+                                setConsentChecked(false);
+                              }
+                            }}
+                            className="w-5 h-5 rounded border-slate-300 mt-0.5 shrink-0"
+                          />
+                          <span className="text-sm font-medium">I have read the rules</span>
+                        </label>
+                        {!rulesScrolledToBottom && (
+                          <p className="text-xs opacity-80">
+                            Scroll to the bottom of the rules to enable this checkbox.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
             <div className="space-y-4">
               {formFields.map((field) => {
                 const value = respondentDetails[field.key] || '';
@@ -1203,22 +1370,34 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   </p>
                 </div>
               </div>
-              <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+              <label
+                className={`flex items-start gap-2.5 pt-1 ${
+                  hasActiveRules && !rulesReadChecked
+                    ? 'cursor-not-allowed opacity-60'
+                    : 'cursor-pointer'
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={consentChecked}
+                  disabled={hasActiveRules && !rulesReadChecked}
                   onChange={(e) => setConsentChecked(e.target.checked)}
                   className="w-5 h-5 rounded border-slate-300 mt-0.5 shrink-0"
                 />
                 <span className="text-sm font-medium text-slate-900">
-                  I agree that my details will be stored by the quiz organizer.
+                  I agree that all my details will be with the quiz organiser.
                 </span>
               </label>
+              {hasActiveRules && !rulesReadChecked && (
+                <p className="text-xs text-slate-600">
+                  Open and confirm the quiz rules above before agreeing.
+                </p>
+              )}
             </div>
 
             <button
               type="submit"
-              disabled={!consentChecked || questions.length === 0}
+              disabled={!consentChecked || (hasActiveRules && !rulesReadChecked) || questions.length === 0}
               className="w-full py-3.5 min-h-[50px] rounded-xl text-base font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-[0.99] hover:opacity-95"
               style={{
                 backgroundColor: buttonColor,
@@ -1877,6 +2056,96 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+            {quiz.showOrganisers && validOrganisers.length > 0 && (
+              <div className="pt-5 border-t space-y-4 text-left" style={dividerStyle}>
+                <h2 className="text-base font-bold">Organisers</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {validOrganisers.map((org, idx) => {
+                    const hasLinkedIn = isValidHttpsUrl(org.linkedinUrl, false);
+                    const hasEmail = Boolean(org.email.trim()) && isValidEmail(org.email);
+                    const hasPhone = Boolean(org.phone.trim()) && isValidPhone(org.phone);
+                    const sanitizedTel = org.phone.replace(/[^\d+]/g, '');
+
+                    return (
+                      <div
+                        key={`${org.name}-${idx}`}
+                        className="rounded-xl bg-white/90 text-slate-900 border border-slate-200/90 p-4 space-y-3 shadow-xs"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <OrganiserAvatar
+                            name={org.name}
+                            photoUrl={org.photoUrl}
+                            accentColor={accentColor}
+                            buttonTextColor={buttonTextColor}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-slate-900 wrap-anywhere">
+                              {org.name}
+                            </p>
+                            {org.role.trim() && (
+                              <p className="text-xs text-slate-600 mt-0.5 wrap-anywhere">
+                                {org.role}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {(hasLinkedIn || hasEmail || hasPhone) && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {hasLinkedIn && (
+                              <a
+                                href={org.linkedinUrl.trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                LinkedIn
+                              </a>
+                            )}
+                            {hasEmail && (
+                              <a
+                                href={`mailto:${org.email.trim()}`}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                Email
+                              </a>
+                            )}
+                            {hasPhone && (
+                              <a
+                                href={`tel:${sanitizedTel}`}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 transition-colors"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                Call
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {validWhatsappUrl && (
+                  <a
+                    href={validWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] rounded-xl text-sm font-semibold shadow-sm transition-transform active:scale-[0.99] hover:opacity-95"
+                    style={{
+                      backgroundColor: buttonColor,
+                      color: buttonTextColor,
+                      fontFamily: fontFamilyCss,
+                    }}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Join the WhatsApp group
+                  </a>
+                )}
               </div>
             )}
           </motion.div>

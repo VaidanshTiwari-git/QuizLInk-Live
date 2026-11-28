@@ -34,6 +34,14 @@
         "showLeaderboard": { "type": "boolean" },
         "anonymizeLeaderboard": { "type": "boolean" },
         "privacyNotice": { "type": "string", "maxLength": 1000 },
+        "quizRules": { "type": "string", "maxLength": 3000 },
+        "showQuizRules": { "type": "boolean" },
+        "showOrganisers": { "type": "boolean" },
+        "whatsappGroupUrl": { "type": "string", "maxLength": 500 },
+        "organisers": {
+          "type": "array",
+          "description": "Up to 10 organiser contact cards (name, role, photoUrl, linkedinUrl, email, phone)"
+        },
         "passPercent": { "type": "number" },
         "accessCodeHash": { "type": "string", "maxLength": 128 },
         "theme": {

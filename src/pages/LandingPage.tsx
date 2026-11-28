@@ -1,10 +1,68 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, BarChart3, CheckCircle2, LayoutDashboard, Lock, QrCode, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  LayoutDashboard,
+  MessageSquare,
+  Palette,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import heroStudioImg from '../assets/images/hero_quizlink_studio_1795797696291.jpg';
 import { Navbar } from '../components/Navbar';
 import { PainterlyBackground } from '../components/PainterlyBackground';
 import { InlineSpinner } from '../components/Spinner';
 import { useAuth } from '../firebase/authContext';
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: '1. Create',
+    body: 'Build your questions, set respondent fields, and tailor the rules and theme in one workspace.',
+  },
+  {
+    step: '2. Share',
+    body: 'Publish a short custom link and QR code that students open straight away without an account.',
+  },
+  {
+    step: '3. See results',
+    body: 'Grade submissions automatically, review feedback, and export scores to CSV or Excel.',
+  },
+] as const;
+
+const FEATURE_CARDS = [
+  {
+    icon: Palette,
+    title: 'Custom themes',
+    body: 'Adjust colors, typography, card styles, banners, logos, and background artwork for every quiz.',
+  },
+  {
+    icon: BookOpen,
+    title: 'Rules and consent',
+    body: 'Display your quiz rules in a scrollable reader before students tick consent and start.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Two truths and one lie',
+    body: 'Run spot-the-lie rounds alongside single choice, multiple choice, true/false, and short text.',
+  },
+  {
+    icon: MessageSquare,
+    title: 'Feedback form',
+    body: 'Collect star ratings, quick yes/no replies, and written feedback right after submission.',
+  },
+  {
+    icon: Users,
+    title: 'Organiser contact cards',
+    body: 'Share organiser profiles, LinkedIn, email, phone, and an optional WhatsApp group at the end.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Results export',
+    body: 'Filter live responses, inspect question accuracy charts, and download CSV or Excel reports.',
+  },
+] as const;
 
 export const LandingPage: React.FC = () => {
   const { user, signInWithGoogle, authError } = useAuth();
@@ -35,29 +93,28 @@ export const LandingPage: React.FC = () => {
     }
   };
 
+  const handleBackToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
-    <div className="min-h-screen relative text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+    <div id="top" className="min-h-screen relative text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       <PainterlyBackground transitionKey="landing" />
       <Navbar />
 
       <main className="flex-1 w-full ql-page-enter">
-        {/* Hero Split */}
+        {/* Hero */}
         <section className="border-b border-slate-200/70 dark:border-slate-800/70 bg-white/65 dark:bg-slate-900/65 backdrop-blur-md">
-          <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-5 sm:space-y-6 min-w-0">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                For educators, event hosts, and training organizers
-              </p>
+          <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <div className="lg:col-span-6 flex flex-col justify-center space-y-5 min-w-0">
               <h1
                 className="font-display heading-fluid font-bold tracking-tight text-slate-900 dark:text-white"
                 style={{ textWrap: 'balance' }}
               >
-                Create custom quizzes, share one link, and grade securely.
+                Create custom quizzes, share one link, and see every result clearly.
               </h1>
-              <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl wrap-anywhere">
-                QuizLink lets you build branded assessments with custom student registration fields,
-                automatic server-side grading, QR code sharing, and live response analytics. Students
-                never need an account.
+              <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                Build branded quizzes for classes and events while students join in seconds without an account.
               </p>
 
               {authError && (
@@ -69,19 +126,17 @@ export const LandingPage: React.FC = () => {
                 </div>
               )}
 
-              {user ? (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                {user ? (
                   <Link
                     to="/dashboard"
                     className="ql-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] text-sm font-semibold whitespace-nowrap shrink-0"
                   >
                     <LayoutDashboard className="w-4 h-4 shrink-0" />
-                    My Dashboard
+                    My dashboard
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </Link>
-                </div>
-              ) : (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+                ) : (
                   <button
                     type="button"
                     onClick={handleSignIn}
@@ -98,21 +153,21 @@ export const LandingPage: React.FC = () => {
                         />
                       </svg>
                     )}
-                    Sign in with Google
+                    Sign in as organiser
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
               <form
                 onSubmit={handleOpenQuizCode}
-                className="pt-4 border-t border-slate-100 dark:border-slate-800 w-full sm:max-w-md"
+                className="pt-4 border-t border-slate-200/70 dark:border-slate-800 w-full sm:max-w-md"
               >
                 <label
                   htmlFor="student-code-input"
-                  className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2"
                 >
-                  Joining as a student? Enter a quiz code or link
+                  Join a quiz
                 </label>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
@@ -120,33 +175,32 @@ export const LandingPage: React.FC = () => {
                     type="text"
                     value={slugInput}
                     onChange={(e) => setSlugInput(e.target.value)}
-                    placeholder="e.g. campus-quiz"
-                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/90 dark:bg-slate-950/85 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-xl shadow-xs transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900"
+                    placeholder="Enter quiz code or link"
+                    className="w-full sm:flex-1 px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm font-mono bg-white/95 dark:bg-slate-950/85 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700/90 rounded-xl shadow-xs transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-600/35 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900"
                   />
                   <button
                     type="submit"
-                    className="ql-btn-secondary w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/90 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    className="ql-btn-secondary w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/95 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/90 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                   >
-                    Open Quiz
+                    Join a quiz
                   </button>
                 </div>
               </form>
             </div>
 
-            <div className="lg:col-span-6 flex min-w-0">
-              <div className="w-full rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 min-h-[220px] sm:min-h-[280px] lg:min-h-[420px] flex items-center justify-center shadow-sm">
+            <div className="lg:col-span-6 min-w-0">
+              <div className="w-full aspect-[16/10] rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-sm flex items-center justify-center">
                 {!imgError ? (
                   <img
-                    src="/src/assets/images/hero_quizlink_studio_1795797696291.jpg"
-                    alt="QuizLink organizer analytics workspace alongside a student mobile quiz screen"
-                    referrerPolicy="no-referrer"
+                    src={heroStudioImg}
+                    alt="QuizLink organizer workspace alongside a mobile student quiz screen"
                     onError={() => setImgError(true)}
-                    className="w-full h-auto max-w-full lg:h-full object-cover"
+                    className="w-full h-full object-cover object-center block"
                   />
                 ) : (
                   <div className="p-10 text-center space-y-2 text-slate-500 dark:text-slate-400">
                     <BarChart3 className="w-10 h-10 mx-auto text-slate-400" />
-                    <p className="text-sm font-medium">QuizLink Assessment Studio</p>
+                    <p className="text-sm font-medium">QuizLink</p>
                   </div>
                 )}
               </div>
@@ -154,93 +208,79 @@ export const LandingPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Workflow Section */}
-        <section id="workflow" className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8 sm:space-y-10">
+        {/* How it works */}
+        <section
+          id="workflow"
+          className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8"
+        >
           <div className="max-w-2xl space-y-2">
             <h2 className="font-display subheading-fluid font-bold text-slate-900 dark:text-white">
-              01. Built for real classroom and event workflows
+              How it works
             </h2>
             <p className="text-base text-slate-600 dark:text-slate-300">
-              Configure every detail before you publish, share anywhere on mobile or projector screens,
-              and track incoming submissions in real time.
+              Go from draft to live results in three simple steps.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-            <div className="ql-card p-5 sm:p-6 space-y-3 min-w-0">
-              <QrCode className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              <h3 className="font-semibold text-slate-900 dark:text-white">Short links & QR codes</h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Publishing generates a clean short quiz link and a downloadable PNG QR code. Pause
-                or close access at any moment.
-              </p>
-            </div>
-
-            <div
-              id="grading"
-              className="ql-card p-5 sm:p-6 space-y-3 min-w-0"
-            >
-              <Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              <h3 className="font-semibold text-slate-900 dark:text-white">Owner-only answer keys</h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Answer keys are stored in an owner-only subcollection and graded inside your
-                organizer workspace. Correct answers stay hidden from students.
-              </p>
-            </div>
-
-            <div
-              id="analytics"
-              className="ql-card p-5 sm:p-6 space-y-3 min-w-0"
-            >
-              <BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              <h3 className="font-semibold text-slate-900 dark:text-white">Live charts & CSV / Excel</h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Inspect score bands, per-question accuracy, and submission velocity live, then export
-                filtered tables to CSV or Excel (.xlsx).
-              </p>
-            </div>
+            {HOW_IT_WORKS_STEPS.map((item) => (
+              <div key={item.step} className="ql-card p-5 sm:p-6 space-y-2 min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  {item.step}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {item.body}
+                </p>
+              </div>
+            ))}
           </div>
         </section>
 
-        {/* Privacy & Integrity */}
-        <section id="privacy" className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/65 dark:bg-slate-900/65 backdrop-blur-md">
-          <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-14 grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-            <div className="space-y-3 min-w-0">
-              <div className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Respondent Privacy & Integrity</span>
-              </div>
+        {/* Feature Grid */}
+        <section
+          id="features"
+          className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md"
+        >
+          <div className="w-full max-w-full lg:max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8">
+            <div className="max-w-2xl space-y-2">
               <h2 className="font-display subheading-fluid font-bold text-slate-900 dark:text-white">
-                Transparent consent and organizer control
+                Built for classrooms, clubs, and live events
               </h2>
-              <p className="text-base sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-                Students review a clear privacy notice and confirm consent before starting. Organizers
-                can enforce one attempt per email, optional access codes, tab-switch counts, and delete
-                individual responses or entire quizzes with audit logging.
+              <p className="text-base text-slate-600 dark:text-slate-300">
+                Every setting stays clear for organisers and straightforward for students.
               </p>
             </div>
-            <ul className="space-y-3 text-sm text-slate-700 dark:text-slate-300 min-w-0">
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <span>Custom respondent forms with required validation on client and server</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <span>Single choice, multiple choice, true/false, two truths and one lie, and short-text questions</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <span>Duplicate-submission protection via session tokens and server transactions</span>
-              </li>
-            </ul>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+              {FEATURE_CARDS.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <div key={card.title} className="ql-card p-5 sm:p-6 space-y-3 min-w-0">
+                    <Icon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                    <h3 className="font-semibold text-slate-900 dark:text-white">
+                      {card.title}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {card.body}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/55 dark:bg-slate-900/55 backdrop-blur-md py-6 px-4 sm:px-6">
-        <div className="w-full max-w-full lg:max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left text-xs text-slate-500 dark:text-slate-400">
-          <span>QuizLink — Assessment Builder & Automated Grading</span>
-          <span>Powered by Firebase Authentication &amp; Cloud Firestore</span>
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md py-6 px-4 sm:px-6">
+        <div className="w-full max-w-full lg:max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-medium text-slate-700 dark:text-slate-300">QuizLink</span>
+          <button
+            type="button"
+            onClick={handleBackToTop}
+            className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            Back to top
+          </button>
         </div>
       </footer>
     </div>

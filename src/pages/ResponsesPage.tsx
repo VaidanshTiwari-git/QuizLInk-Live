@@ -86,6 +86,7 @@ export const ResponsesPage: React.FC = () => {
 
   // Live update indicator
   const initialCountRef = useRef<number | null>(null);
+  const fetchedAnswerIdsRef = useRef<Set<string>>(new Set());
   const [newResponsesCount, setNewResponsesCount] = useState(0);
 
   // Derive Search, Filters, Sort, Pagination from URL query parameters
@@ -215,15 +216,22 @@ export const ResponsesPage: React.FC = () => {
   // Fetch per-question answers whenever responses list changes for charts & exports
   useEffect(() => {
     if (!quizId || responses.length === 0) return;
-    const missingIds = responses.map((r) => r.id).filter((id) => !answersMap[id]);
+    const missingIds = responses
+      .map((r) => r.id)
+      .filter((id) => !fetchedAnswerIdsRef.current.has(id));
     if (missingIds.length === 0) return;
+
+    missingIds.forEach((id) => fetchedAnswerIdsRef.current.add(id));
 
     getAllResponseAnswers(quizId, missingIds)
       .then((fetched) => {
         setAnswersMap((prev) => ({ ...prev, ...fetched }));
       })
-      .catch((err) => console.error('Failed to load answer breakdown:', err));
-  }, [quizId, responses, answersMap]);
+      .catch((err) => {
+        missingIds.forEach((id) => fetchedAnswerIdsRef.current.delete(id));
+        console.error('Failed to load answer breakdown:', err);
+      });
+  }, [quizId, responses]);
 
   const hasActiveFilters = useMemo(() => {
     return (

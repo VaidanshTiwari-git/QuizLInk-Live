@@ -87,30 +87,30 @@ export const Navbar: React.FC = () => {
           </nav>
         ) : (
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a
-              href="#workflow"
+            <Link
+              to="/#workflow"
+              onClick={(e) => {
+                if (location.pathname === '/') {
+                  e.preventDefault();
+                  document.getElementById('workflow')?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
               className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Workflow
-            </a>
-            <a
-              href="#grading"
+              How it works
+            </Link>
+            <Link
+              to="/#features"
+              onClick={(e) => {
+                if (location.pathname === '/') {
+                  e.preventDefault();
+                  document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
               className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Grading
-            </a>
-            <a
-              href="#analytics"
-              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Analytics
-            </a>
-            <a
-              href="#privacy"
-              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Privacy
-            </a>
+              Features
+            </Link>
           </nav>
         )}
 

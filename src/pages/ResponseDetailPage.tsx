@@ -184,9 +184,9 @@ export const ResponseDetailPage: React.FC = () => {
               </h2>
               <dl className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {activeFields.map((f) => (
-                  <div key={f.id} className="py-2 flex justify-between gap-4">
-                    <dt className="text-slate-500 dark:text-slate-400">{f.label}</dt>
-                    <dd className="font-medium text-slate-900 dark:text-slate-100 text-right print:text-slate-900">
+                  <div key={f.id} className="py-2 flex justify-between gap-4 min-w-0">
+                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{f.label}</dt>
+                    <dd className="font-medium text-slate-900 dark:text-slate-100 text-right print:text-slate-900 min-w-0 wrap-anywhere">
                       {response.respondentDetails?.[f.key] || '—'}
                     </dd>
                   </div>
@@ -256,8 +256,8 @@ export const ResponseDetailPage: React.FC = () => {
 
               return (
                 <div key={q.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
-                  <div className="flex items-start justify-between gap-4">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 print:text-slate-900">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 print:text-slate-900 wrap-anywhere min-w-0">
                       <span className="font-mono text-xs text-slate-500 dark:text-slate-400 mr-2">
                         Q{idx + 1}.
                       </span>

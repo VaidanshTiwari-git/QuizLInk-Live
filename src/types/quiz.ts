@@ -66,6 +66,15 @@ export interface FeedbackSubmissionDoc {
   submittedAt: Date;
 }
 
+export interface QuizOrganiser {
+  name: string;
+  role: string;
+  photoUrl: string;
+  linkedinUrl: string;
+  email: string;
+  phone: string;
+}
+
 export interface QuizDoc {
   id: string;
   ownerId: string;
@@ -85,6 +94,11 @@ export interface QuizDoc {
   showLeaderboard?: boolean;
   anonymizeLeaderboard?: boolean;
   privacyNotice?: string;
+  quizRules?: string;
+  showQuizRules?: boolean;
+  showOrganisers?: boolean;
+  whatsappGroupUrl?: string;
+  organisers?: QuizOrganiser[];
   passPercent: number;
   accessCodeHash: string;
   theme: QuizTheme;

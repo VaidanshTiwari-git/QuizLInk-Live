@@ -29,6 +29,7 @@ import {
   QuizCardStyle,
   QuizDoc,
   QuizFontFamily,
+  QuizOrganiser,
   QuizResponseDoc,
   QuizStatus,
   QuizTextAlign,
@@ -38,7 +39,7 @@ import {
   SubmissionResult,
 } from '../types/quiz';
 import { generateId, sha256Hex } from '../utils/crypto';
-import { isSafeImageSource, isValidEmail, isValidPhone } from '../utils/format';
+import { isSafeImageSource, isValidEmail, isValidHttpsUrl, isValidPhone } from '../utils/format';
 import {
   buildNumberedSlug,
   slugifyTitle,
@@ -83,6 +84,40 @@ export const DEFAULT_FEEDBACK_CONFIG: FeedbackConfig = {
 
 export const DEFAULT_PRIVACY_NOTICE =
   'The details entered above and your quiz answers are collected and visible only to the quiz organizer. Once you advance, your answer is locked and cannot be changed. Screenshots and copying are not allowed.';
+
+export const MAX_QUIZ_RULES_LENGTH = 3000;
+export const MAX_ORGANISERS_COUNT = 10;
+
+export function sanitizeHttpsUrl(url: string | undefined): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed || !isValidHttpsUrl(trimmed, false)) return '';
+  return trimmed.slice(0, 500);
+}
+
+export function sanitizeOrganisers(organisers: QuizOrganiser[] | undefined): QuizOrganiser[] {
+  if (!Array.isArray(organisers)) return [];
+  return organisers
+    .slice(0, MAX_ORGANISERS_COUNT)
+    .map((org) => {
+      const name = String(org?.name || '').trim().slice(0, 120);
+      const role = String(org?.role || '').trim().slice(0, 120);
+      const photoUrl = sanitizeImageField(org?.photoUrl);
+      const linkedinUrl = sanitizeHttpsUrl(org?.linkedinUrl);
+      const rawEmail = String(org?.email || '').trim().slice(0, 254);
+      const email = rawEmail && isValidEmail(rawEmail) ? rawEmail : '';
+      const rawPhone = String(org?.phone || '').trim().slice(0, 32);
+      const phone = rawPhone && isValidPhone(rawPhone) ? rawPhone : '';
+      return {
+        name,
+        role,
+        photoUrl,
+        linkedinUrl,
+        email,
+        phone,
+      };
+    })
+    .filter((org) => Boolean(org.name));
+}
 
 function sanitizeImageField(url: string | undefined): string {
   const trimmed = (url || '').trim();
@@ -308,6 +343,18 @@ function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
       data.privacyNotice !== undefined && data.privacyNotice !== null
         ? String(data.privacyNotice)
         : DEFAULT_PRIVACY_NOTICE,
+    quizRules:
+      typeof data.quizRules === 'string'
+        ? data.quizRules.slice(0, MAX_QUIZ_RULES_LENGTH)
+        : '',
+    showQuizRules: Boolean(data.showQuizRules),
+    showOrganisers: Boolean(data.showOrganisers),
+    whatsappGroupUrl: sanitizeHttpsUrl(
+      typeof data.whatsappGroupUrl === 'string' ? data.whatsappGroupUrl : ''
+    ),
+    organisers: sanitizeOrganisers(
+      Array.isArray(data.organisers) ? (data.organisers as QuizOrganiser[]) : []
+    ),
     passPercent: Number(data.passPercent ?? 50),
     accessCodeHash: String(data.accessCodeHash || ''),
     theme: {
@@ -568,6 +615,11 @@ export async function createNewQuiz(ownerId: string): Promise<string> {
       showLeaderboard: false,
       anonymizeLeaderboard: false,
       privacyNotice: DEFAULT_PRIVACY_NOTICE,
+      quizRules: '',
+      showQuizRules: false,
+      showOrganisers: false,
+      whatsappGroupUrl: '',
+      organisers: [],
       passPercent: 50,
       accessCodeHash: '',
       theme: DEFAULT_THEME,
@@ -791,6 +843,11 @@ export async function saveQuizDraft(
     showLeaderboard?: boolean;
     anonymizeLeaderboard?: boolean;
     privacyNotice?: string;
+    quizRules?: string;
+    showQuizRules?: boolean;
+    showOrganisers?: boolean;
+    whatsappGroupUrl?: string;
+    organisers?: QuizOrganiser[];
     passPercent: number;
     accessCodeHash: string;
     theme: QuizTheme;
@@ -828,6 +885,11 @@ export async function saveQuizDraft(
       showLeaderboard: Boolean(quizPatch.showLeaderboard),
       anonymizeLeaderboard: Boolean(quizPatch.anonymizeLeaderboard),
       privacyNotice: (quizPatch.privacyNotice ?? DEFAULT_PRIVACY_NOTICE).slice(0, 1000),
+      quizRules: (quizPatch.quizRules ?? '').slice(0, MAX_QUIZ_RULES_LENGTH),
+      showQuizRules: Boolean(quizPatch.showQuizRules),
+      showOrganisers: Boolean(quizPatch.showOrganisers),
+      whatsappGroupUrl: sanitizeHttpsUrl(quizPatch.whatsappGroupUrl),
+      organisers: sanitizeOrganisers(quizPatch.organisers),
       passPercent: Math.max(0, Math.min(100, Number(quizPatch.passPercent) || 0)),
       accessCodeHash: quizPatch.accessCodeHash.slice(0, 128),
       theme: buildSanitizedTheme(quizPatch.theme),
@@ -1112,6 +1174,11 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
       showLeaderboard: Boolean(data.quiz.showLeaderboard),
       anonymizeLeaderboard: Boolean(data.quiz.anonymizeLeaderboard),
       privacyNotice: (data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE).slice(0, 1000),
+      quizRules: (data.quiz.quizRules ?? '').slice(0, MAX_QUIZ_RULES_LENGTH),
+      showQuizRules: Boolean(data.quiz.showQuizRules),
+      showOrganisers: Boolean(data.quiz.showOrganisers),
+      whatsappGroupUrl: sanitizeHttpsUrl(data.quiz.whatsappGroupUrl),
+      organisers: sanitizeOrganisers(data.quiz.organisers),
       passPercent: Math.max(0, Math.min(100, Number(data.quiz.passPercent) || 0)),
       accessCodeHash: '',
       theme: buildSanitizedTheme(data.quiz.theme),
@@ -1167,6 +1234,11 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         showLeaderboard: Boolean(data.quiz.showLeaderboard),
         anonymizeLeaderboard: Boolean(data.quiz.anonymizeLeaderboard),
         privacyNotice: data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE,
+        quizRules: data.quiz.quizRules ?? '',
+        showQuizRules: Boolean(data.quiz.showQuizRules),
+        showOrganisers: Boolean(data.quiz.showOrganisers),
+        whatsappGroupUrl: sanitizeHttpsUrl(data.quiz.whatsappGroupUrl),
+        organisers: sanitizeOrganisers(data.quiz.organisers),
         passPercent: data.quiz.passPercent,
         accessCodeHash: '',
         theme: data.quiz.theme,
@@ -1747,10 +1819,12 @@ export async function submitQuizInApp(payload: {
   if (quiz.timeLimitMinutes > 0 && rawElapsedSeconds > quiz.timeLimitMinutes * 60 + 45) {
     throw new Error('Quiz time limit exceeded.');
   }
-  const durationSeconds =
+  const durationSeconds = Math.min(
+    86400,
     quiz.timeLimitMinutes > 0
       ? Math.min(rawElapsedSeconds, quiz.timeLimitMinutes * 60)
-      : rawElapsedSeconds;
+      : rawElapsedSeconds
+  );
 
   const [ffSnap, qSnap] = await Promise.all([
     getDocs(query(collection(db, 'quizzes', quizId, 'formFields'), orderBy('position', 'asc'))),
@@ -2052,10 +2126,10 @@ export async function gradePendingResponsesForQuiz(quizId: string): Promise<bool
           }
         }
 
-        const roundedScore = Math.round(rawScore * 100) / 100;
+        const roundedScore = Math.max(-100000, Math.min(100000, Math.round(rawScore * 100) / 100));
         const percentage =
           totalPoints > 0
-            ? Math.max(0, Math.round((roundedScore / totalPoints) * 10000) / 100)
+            ? Math.max(0, Math.min(100, Math.round((roundedScore / totalPoints) * 10000) / 100))
             : 0;
         const passed = percentage >= quiz.passPercent;
 
@@ -2191,9 +2265,11 @@ export function gradePreviewLocally(
     });
   }
 
-  const roundedScore = Math.round(score * 100) / 100;
+  const roundedScore = Math.max(-100000, Math.min(100000, Math.round(score * 100) / 100));
   const percentage =
-    totalPoints > 0 ? Math.max(0, Math.round((roundedScore / totalPoints) * 10000) / 100) : 0;
+    totalPoints > 0
+      ? Math.max(0, Math.min(100, Math.round((roundedScore / totalPoints) * 10000) / 100))
+      : 0;
   const passed = percentage >= quiz.passPercent;
   const durationSeconds = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
 

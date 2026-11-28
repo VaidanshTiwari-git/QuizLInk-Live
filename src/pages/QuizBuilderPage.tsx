@@ -38,6 +38,8 @@ import {
   deleteQuizCompletely,
   duplicateQuiz,
   getQuizBuilderData,
+  MAX_ORGANISERS_COUNT,
+  MAX_QUIZ_RULES_LENGTH,
   publishQuiz,
   saveQuizDraft,
 } from '../firebase/quizService';
@@ -52,6 +54,7 @@ import {
   QuizCardStyle,
   QuizDoc,
   QuizFontFamily,
+  QuizOrganiser,
   QuizTextAlign,
   QuizTheme,
 } from '../types/quiz';
@@ -61,6 +64,9 @@ import {
   fromDateTimeLocalValue,
   isDarkBackground,
   isSafeImageSource,
+  isValidEmail,
+  isValidHttpsUrl,
+  isValidPhone,
   normalizeImageUrl,
   toDateTimeLocalValue,
 } from '../utils/format';
@@ -73,6 +79,7 @@ import {
 } from '../utils/slug';
 
 type BuilderTab = 'details' | 'questions' | 'formFields' | 'theme' | 'feedback' | 'settings';
+type EditableOrganiser = QuizOrganiser & { localId: string };
 const VALID_TABS: BuilderTab[] = [
   'details',
   'questions',
@@ -180,6 +187,12 @@ export const QuizBuilderPage: React.FC = () => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [anonymizeLeaderboard, setAnonymizeLeaderboard] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState(DEFAULT_PRIVACY_NOTICE);
+  const [quizRules, setQuizRules] = useState('');
+  const [showQuizRules, setShowQuizRules] = useState(false);
+  const rulesToggleManuallySetRef = useRef(false);
+  const [showOrganisers, setShowOrganisers] = useState(false);
+  const [whatsappGroupUrl, setWhatsappGroupUrl] = useState('');
+  const [organisers, setOrganisers] = useState<EditableOrganiser[]>([]);
   const [passPercent, setPassPercent] = useState(50);
   const { mode } = useTheme();
   const [tabSwitchTracking, setTabSwitchTracking] = useState(false);
@@ -271,6 +284,19 @@ export const QuizBuilderPage: React.FC = () => {
         setShowLeaderboard(Boolean(data.quiz.showLeaderboard));
         setAnonymizeLeaderboard(Boolean(data.quiz.anonymizeLeaderboard));
         setPrivacyNotice(data.quiz.privacyNotice ?? DEFAULT_PRIVACY_NOTICE);
+        const loadedRules = data.quiz.quizRules || '';
+        const loadedShowRules = Boolean(data.quiz.showQuizRules);
+        setQuizRules(loadedRules);
+        setShowQuizRules(loadedShowRules);
+        rulesToggleManuallySetRef.current = Boolean(loadedRules.trim() && !loadedShowRules);
+        setShowOrganisers(Boolean(data.quiz.showOrganisers));
+        setWhatsappGroupUrl(data.quiz.whatsappGroupUrl || '');
+        setOrganisers(
+          (data.quiz.organisers || []).map((org) => ({
+            ...org,
+            localId: generateId('org'),
+          }))
+        );
         setPassPercent(data.quiz.passPercent);
         setTabSwitchTracking(data.quiz.tabSwitchTracking);
         setTheme(data.quiz.theme);
@@ -325,6 +351,11 @@ export const QuizBuilderPage: React.FC = () => {
           showLeaderboard,
           anonymizeLeaderboard,
           privacyNotice,
+          quizRules,
+          showQuizRules,
+          showOrganisers,
+          whatsappGroupUrl,
+          organisers: organisers.map(({ localId: _localId, ...rest }) => rest),
           passPercent,
           accessCodeHash,
           theme,
@@ -371,6 +402,11 @@ export const QuizBuilderPage: React.FC = () => {
     showLeaderboard,
     anonymizeLeaderboard,
     privacyNotice,
+    quizRules,
+    showQuizRules,
+    showOrganisers,
+    whatsappGroupUrl,
+    organisers,
     passPercent,
     accessCodeHash,
     theme,
@@ -390,79 +426,164 @@ export const QuizBuilderPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [isDirty, isUploadingImages, performSave]);
 
-  const validationErrors = useMemo(() => {
-    const errors: string[] = [];
-    if (!title.trim()) errors.push('Quiz title is required.');
+  const validationIssues = useMemo(() => {
+    const issues: Array<{ message: string; tab: BuilderTab }> = [];
+    if (!title.trim()) issues.push({ message: 'Quiz title is required.', tab: 'details' });
     if (questions.length === 0) {
-      errors.push('Add at least 1 question before publishing.');
+      issues.push({
+        message: 'Add at least 1 question before publishing.',
+        tab: 'questions',
+      });
     }
     questions.forEach((q, idx) => {
       const label = `Question ${idx + 1}`;
-      if (!q.text.trim()) errors.push(`${label} is missing question text.`);
+      if (!q.text.trim()) {
+        issues.push({ message: `${label} is missing question text.`, tab: 'questions' });
+      }
       if (q.imageUrl && !isSafeImageSource(q.imageUrl)) {
-        errors.push(`${label} image must be a valid http(s) URL or uploaded image.`);
+        issues.push({
+          message: `${label} image must be a valid http(s) URL or uploaded image.`,
+          tab: 'questions',
+        });
       }
       if (q.type === 'short') {
         if (!q.correctText.trim()) {
-          errors.push(`${label} (Short text) requires an expected answer.`);
+          issues.push({
+            message: `${label} (Short text) requires an expected answer.`,
+            tab: 'questions',
+          });
         }
       } else if (q.type === 'truths_lie') {
         if (q.options.length !== 3) {
-          errors.push(`${label} (Two truths and one lie) must have exactly 3 statements.`);
+          issues.push({
+            message: `${label} (Two truths and one lie) must have exactly 3 statements.`,
+            tab: 'questions',
+          });
         }
         const lieCount = q.options.filter((o) => o.isCorrect).length;
         if (lieCount !== 1) {
-          errors.push(`${label} must have 1 statement marked as the lie.`);
+          issues.push({
+            message: `${label} must have 1 statement marked as the lie.`,
+            tab: 'questions',
+          });
         }
         if (q.options.some((o) => !o.text.trim())) {
-          errors.push(`${label} has an empty statement.`);
+          issues.push({ message: `${label} has an empty statement.`, tab: 'questions' });
         }
       } else {
         if (q.options.length < 2) {
-          errors.push(`${label} must have at least 2 options.`);
+          issues.push({
+            message: `${label} must have at least 2 options.`,
+            tab: 'questions',
+          });
         }
         const correctCount = q.options.filter((o) => o.isCorrect).length;
         if (correctCount === 0) {
-          errors.push(`${label} must have at least 1 correct option marked.`);
+          issues.push({
+            message: `${label} must have at least 1 correct option marked.`,
+            tab: 'questions',
+          });
         }
         if ((q.type === 'single' || q.type === 'truefalse') && correctCount > 1) {
-          errors.push(`${label} (${q.type}) can only have 1 correct option.`);
+          issues.push({
+            message: `${label} (${q.type}) can only have 1 correct option.`,
+            tab: 'questions',
+          });
         }
         if (q.options.some((o) => !o.text.trim())) {
-          errors.push(`${label} has an empty option.`);
+          issues.push({ message: `${label} has an empty option.`, tab: 'questions' });
         }
       }
     });
     if (theme.logoUrl && !isSafeImageSource(theme.logoUrl)) {
-      errors.push('Logo image must be a valid http(s) URL or uploaded image.');
+      issues.push({
+        message: 'Logo image must be a valid http(s) URL or uploaded image.',
+        tab: 'theme',
+      });
     }
     if (theme.bannerUrl && !isSafeImageSource(theme.bannerUrl)) {
-      errors.push('Banner image must be a valid http(s) URL or uploaded image.');
+      issues.push({
+        message: 'Banner image must be a valid http(s) URL or uploaded image.',
+        tab: 'theme',
+      });
     }
     if (theme.backgroundImageUrl && !isSafeImageSource(theme.backgroundImageUrl)) {
-      errors.push('Background image must be a valid http(s) URL or uploaded image.');
+      issues.push({
+        message: 'Background image must be a valid http(s) URL or uploaded image.',
+        tab: 'theme',
+      });
     }
     (theme.backgroundArtworkUrls || []).forEach((url, idx) => {
       if (url.trim() && !isSafeImageSource(url.trim())) {
-        errors.push(`Background artwork URL #${idx + 1} must be a valid http(s) URL.`);
+        issues.push({
+          message: `Background artwork URL #${idx + 1} must be a valid http(s) URL.`,
+          tab: 'theme',
+        });
       }
     });
     if (theme.welcomeCoverUrl && !isSafeImageSource(theme.welcomeCoverUrl)) {
-      errors.push('Welcome cover image must be a valid http(s) URL or uploaded image.');
+      issues.push({
+        message: 'Welcome cover image must be a valid http(s) URL or uploaded image.',
+        tab: 'theme',
+      });
     }
     if (feedbackConfig.enabled) {
       feedbackQuestions.forEach((fq, idx) => {
         const label = `Feedback question ${idx + 1}`;
         if (!fq.text.trim()) {
-          errors.push(`${label} is missing question text.`);
+          issues.push({ message: `${label} is missing question text.`, tab: 'feedback' });
         }
         if (fq.type === 'choice' && fq.options.filter((o) => o.trim()).length < 2) {
-          errors.push(`${label} (Multiple choice) requires at least 2 options.`);
+          issues.push({
+            message: `${label} (Multiple choice) requires at least 2 options.`,
+            tab: 'feedback',
+          });
         }
       });
     }
-    return errors;
-  }, [title, questions, theme, feedbackConfig.enabled, feedbackQuestions]);
+    if (whatsappGroupUrl.trim() && !isValidHttpsUrl(whatsappGroupUrl)) {
+      issues.push({
+        message: 'WhatsApp group link must start with https://.',
+        tab: 'settings',
+      });
+    }
+    organisers.forEach((org, idx) => {
+      const label = `Organiser ${idx + 1}`;
+      if (!org.name.trim()) {
+        issues.push({ message: `${label} name is required.`, tab: 'settings' });
+      }
+      if (org.photoUrl.trim() && !isSafeImageSource(org.photoUrl)) {
+        issues.push({
+          message: `${label} photo must be a valid URL or uploaded image.`,
+          tab: 'settings',
+        });
+      }
+      if (org.linkedinUrl.trim() && !isValidHttpsUrl(org.linkedinUrl)) {
+        issues.push({
+          message: `${label} LinkedIn URL must start with https://.`,
+          tab: 'settings',
+        });
+      }
+      if (org.email.trim() && !isValidEmail(org.email)) {
+        issues.push({
+          message: `${label} email address is not valid.`,
+          tab: 'settings',
+        });
+      }
+      if (org.phone.trim() && !isValidPhone(org.phone)) {
+        issues.push({
+          message: `${label} phone number is not valid.`,
+          tab: 'settings',
+        });
+      }
+    });
+    return issues;
+  }, [title, questions, theme, feedbackConfig.enabled, feedbackQuestions, whatsappGroupUrl, organisers]);
+
+  const validationErrors = useMemo(
+    () => validationIssues.map((issue) => issue.message),
+    [validationIssues]
+  );
 
   const handleApplyAccessCode = async () => {
     if (!quizId || !newAccessCode.trim()) return;
@@ -521,7 +642,48 @@ export const QuizBuilderPage: React.FC = () => {
     setShowLeaderboard(false);
     setAnonymizeLeaderboard(false);
     setPrivacyNotice(DEFAULT_PRIVACY_NOTICE);
+    setShowQuizRules(Boolean(quizRules.trim()));
+    rulesToggleManuallySetRef.current = false;
+    setShowOrganisers(false);
     setShowResetSettingsModal(false);
+    markDirty();
+  };
+
+  const handleAddOrganiser = () => {
+    if (organisers.length >= MAX_ORGANISERS_COUNT) return;
+    setOrganisers((prev) => [
+      ...prev,
+      {
+        localId: generateId('org'),
+        name: '',
+        role: '',
+        photoUrl: '',
+        linkedinUrl: '',
+        email: '',
+        phone: '',
+      },
+    ]);
+    markDirty();
+  };
+
+  const handleUpdateOrganiser = (index: number, patch: Partial<QuizOrganiser>) => {
+    setOrganisers((prev) => prev.map((org, i) => (i === index ? { ...org, ...patch } : org)));
+    markDirty();
+  };
+
+  const handleMoveOrganiser = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= organisers.length) return;
+    setOrganisers((prev) => {
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+    markDirty();
+  };
+
+  const handleRemoveOrganiser = (index: number) => {
+    setOrganisers((prev) => prev.filter((_, i) => i !== index));
     markDirty();
   };
 
@@ -848,8 +1010,8 @@ export const QuizBuilderPage: React.FC = () => {
 
   const handlePublish = async () => {
     if (!quizId || !user || publishing || isUploadingImages) return;
-    if (validationErrors.length > 0) {
-      setActiveTab('questions');
+    if (validationIssues.length > 0) {
+      setActiveTab(validationIssues[0].tab);
       return;
     }
     setPublishing(true);
@@ -2251,7 +2413,70 @@ export const QuizBuilderPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Section 6: Sharing and privacy */}
+            {/* Section 6: Quiz rules */}
+            <div className="ql-card p-5 sm:p-6 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Quiz rules
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Students read these before they fill in their details.
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="settings-quiz-rules"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Quiz rules
+                  </label>
+                  <span className="text-xs font-mono tabular-nums text-slate-400">
+                    {quizRules.length} / {MAX_QUIZ_RULES_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="settings-quiz-rules"
+                  rows={5}
+                  maxLength={MAX_QUIZ_RULES_LENGTH}
+                  value={quizRules}
+                  placeholder="Write instructions, eligibility, tie-breakers, or conduct rules for students..."
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    const hadText = Boolean(quizRules.trim());
+                    const hasText = Boolean(nextVal.trim());
+                    setQuizRules(nextVal);
+                    if (!hadText && hasText && !rulesToggleManuallySetRef.current) {
+                      setShowQuizRules(true);
+                    }
+                    markDirty();
+                  }}
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="border-t border-slate-200/80 dark:border-slate-800/80">
+                <SettingsSwitchRow
+                  id="show-quiz-rules"
+                  label="Show rules before the form"
+                  help="Require students to open and confirm the rules before ticking consent."
+                  checked={showQuizRules}
+                  onChange={(checked) => {
+                    rulesToggleManuallySetRef.current = true;
+                    setShowQuizRules(checked);
+                    markDirty();
+                  }}
+                  note={
+                    showQuizRules && !quizRules.trim()
+                      ? 'Add rules text above so the rules box appears to students.'
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
+
+            {/* Section 7: Sharing and privacy */}
             <div className="ql-card p-5 sm:p-6 space-y-5">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -2337,7 +2562,249 @@ export const QuizBuilderPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Section 7: Danger zone */}
+            {/* Section 8: Organisers and contact */}
+            <div className="ql-card p-5 sm:p-6 space-y-5">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Organisers and contact
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Optionally show coordinator contact cards and a WhatsApp group link on the quiz end screen.
+                </p>
+              </div>
+
+              <div className="border-y border-slate-200/80 dark:border-slate-800/80">
+                <SettingsSwitchRow
+                  id="show-organisers"
+                  label="Show organiser details to students at the end"
+                  help="Display the contact cards below after students finish the quiz."
+                  checked={showOrganisers}
+                  onChange={(checked) => {
+                    setShowOrganisers(checked);
+                    markDirty();
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="settings-whatsapp-url"
+                  className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  WhatsApp group link (optional)
+                </label>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                  Must start with https:// (for example, https://chat.whatsapp.com/...).
+                </p>
+                <input
+                  id="settings-whatsapp-url"
+                  type="url"
+                  value={whatsappGroupUrl}
+                  onChange={(e) => {
+                    setWhatsappGroupUrl(e.target.value);
+                    markDirty();
+                  }}
+                  placeholder="https://chat.whatsapp.com/..."
+                  maxLength={500}
+                  className={inputClass}
+                />
+                {whatsappGroupUrl.trim() && !isValidHttpsUrl(whatsappGroupUrl) && (
+                  <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+                    Enter a valid link starting with https://.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      Organiser cards ({organisers.length} / {MAX_ORGANISERS_COUNT})
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Add up to 10 organisers. Blank optional fields are hidden from students.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddOrganiser}
+                    disabled={organisers.length >= MAX_ORGANISERS_COUNT}
+                    className="ql-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add organiser
+                  </button>
+                </div>
+
+                {organisers.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No organiser cards added yet. Click &ldquo;Add organiser&rdquo; to include a contact card.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {organisers.map((org, orgIdx) => (
+                      <div
+                        key={org.localId}
+                        className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-4"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80 pb-3">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Organiser {orgIdx + 1}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveOrganiser(orgIdx, -1)}
+                              disabled={orgIdx === 0}
+                              aria-label={`Move organiser ${orgIdx + 1} up`}
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded-lg"
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveOrganiser(orgIdx, 1)}
+                              disabled={orgIdx === organisers.length - 1}
+                              aria-label={`Move organiser ${orgIdx + 1} down`}
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded-lg"
+                            >
+                              <ArrowDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOrganiser(orgIdx)}
+                              aria-label={`Remove organiser ${orgIdx + 1}`}
+                              className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Name (required)
+                            </label>
+                            <input
+                              type="text"
+                              value={org.name}
+                              maxLength={120}
+                              placeholder="e.g. Ananya Sharma"
+                              onChange={(e) =>
+                                handleUpdateOrganiser(orgIdx, { name: e.target.value })
+                              }
+                              className={smallInputClass}
+                            />
+                            {!org.name.trim() && (
+                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                Name is required.
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Role (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={org.role}
+                              maxLength={120}
+                              placeholder="e.g. Event coordinator"
+                              onChange={(e) =>
+                                handleUpdateOrganiser(orgIdx, { role: e.target.value })
+                              }
+                              className={smallInputClass}
+                            />
+                          </div>
+                        </div>
+
+                        <ImageFieldControl
+                          id={`organiser-photo-${org.localId}`}
+                          label="Photo (optional)"
+                          value={org.photoUrl}
+                          onChange={(nextUrl) =>
+                            handleUpdateOrganiser(orgIdx, { photoUrl: nextUrl })
+                          }
+                          maxWidth={600}
+                          placeholder="Photo URL or upload image"
+                          onUploadStateChange={handleUploadStateChange}
+                        />
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              LinkedIn URL (optional)
+                            </label>
+                            <input
+                              type="url"
+                              value={org.linkedinUrl}
+                              maxLength={500}
+                              placeholder="https://linkedin.com/in/..."
+                              onChange={(e) =>
+                                handleUpdateOrganiser(orgIdx, { linkedinUrl: e.target.value })
+                              }
+                              className={smallInputClass}
+                            />
+                            {org.linkedinUrl.trim() && !isValidHttpsUrl(org.linkedinUrl) && (
+                              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                                Must start with https://.
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Email (optional)
+                            </label>
+                            <input
+                              type="email"
+                              value={org.email}
+                              maxLength={254}
+                              placeholder="name@example.com"
+                              onChange={(e) =>
+                                handleUpdateOrganiser(orgIdx, { email: e.target.value })
+                              }
+                              className={smallInputClass}
+                            />
+                            {org.email.trim() && !isValidEmail(org.email) && (
+                              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                                Enter a valid email.
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Phone (optional)
+                            </label>
+                            <input
+                              type="tel"
+                              value={org.phone}
+                              maxLength={32}
+                              placeholder="+91 98765 43210"
+                              onChange={(e) =>
+                                handleUpdateOrganiser(orgIdx, { phone: e.target.value })
+                              }
+                              className={smallInputClass}
+                            />
+                            {org.phone.trim() && !isValidPhone(org.phone) && (
+                              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                                Enter a valid phone number.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
+                Only add people who agree to share these details with students.
+              </p>
+            </div>
+
+            {/* Section 9: Danger zone */}
             <div className="ql-card p-5 sm:p-6 space-y-4 border-red-200/80 dark:border-red-900/50">
               <div>
                 <h3 className="text-sm font-semibold text-red-700 dark:text-red-400">
