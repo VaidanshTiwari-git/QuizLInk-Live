@@ -1961,68 +1961,6 @@ export function subscribeQuizFeedback(
   );
 }
 
-function mapResponseDoc(id: string, data: Record<string, unknown>): QuizResponseDoc {
-  const dev = (data.deviceInfo as Record<string, unknown>) || {};
-  return {
-    id,
-    respondentDetails: (data.respondentDetails as Record<string, string>) || {},
-    email: String(data.email || ''),
-    score: Number(data.score ?? 0),
-    totalPoints: Number(data.totalPoints ?? 0),
-    percentage: Number(data.percentage ?? 0),
-    passed: Boolean(data.passed),
-    rank: Number(data.rank ?? 1),
-    startedAt: toDate(data.startedAt),
-    submittedAt: toDate(data.submittedAt),
-    durationSeconds: Number(data.durationSeconds ?? 0),
-    attemptNumber: Number(data.attemptNumber ?? 1),
-    sessionId: String(data.sessionId || id),
-    tabSwitchCount: Number(data.tabSwitchCount ?? 0),
-    deviceInfo: {
-      browser: String(dev.browser || 'Unknown'),
-      os: String(dev.os || 'Unknown'),
-      userAgent: String(dev.userAgent || ''),
-    },
-    graded: data.graded !== false,
-    certificateTypeId:
-      typeof data.certificateTypeId === 'string' ? data.certificateTypeId : '',
-  };
-}
-
-export async function getStudentResponsesByEmail(
-  quizId: string,
-  email: string
-): Promise<QuizResponseDoc[]> {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized || !isValidEmail(normalized)) return [];
-  const path = `quizzes/${quizId}/responses`;
-  try {
-    const q = query(
-      collection(db, 'quizzes', quizId, 'responses'),
-      where('email', '==', normalized)
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapResponseDoc(d.id, d.data()))
-      .sort((a, b) => {
-        const timeDiff = a.submittedAt.getTime() - b.submittedAt.getTime();
-        if (timeDiff !== 0) return timeDiff;
-        return a.attemptNumber - b.attemptNumber;
-      });
-  } catch (err) {
-    const code = (err as { code?: string })?.code || '';
-    const msg = err instanceof Error ? err.message : String(err);
-    if (
-      code === 'permission-denied' ||
-      msg.toLowerCase().includes('permission') ||
-      msg.toLowerCase().includes('insufficient')
-    ) {
-      throw new Error(`Missing or insufficient permissions for path: ${path}`);
-    }
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
-}
-
 export async function checkEmailAttemptLocked(quizId: string, email: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
   if (!normalized || !isValidEmail(normalized)) return false;
@@ -2138,23 +2076,15 @@ export async function submitQuizInApp(payload: {
   const rawAttemptLimit = quizSnap.data().attemptLimitPerEmail;
   const isLegacyBooleanSingleAttempt = rawAttemptLimit === true;
   const maxAttempts = normalizeAttemptLimitPerEmail(rawAttemptLimit);
-  const existingResponses = await getStudentResponsesByEmail(quizId, emailValue);
-  const attemptsUsed = existingResponses.length;
-
-  if (maxAttempts > 0 && attemptsUsed >= maxAttempts) {
-    throw new Error('You have already completed this quiz.');
-  }
 
   let emailHash = '';
-  if (isLegacyBooleanSingleAttempt) {
+  if (isLegacyBooleanSingleAttempt || maxAttempts === 1) {
     emailHash = await sha256Hex(`${quizId}:${emailValue}`);
     const lockSnap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
     if (lockSnap.exists()) {
       throw new Error('You have already completed this quiz.');
     }
   }
-
-  const nextAttemptNumber = attemptsUsed + 1;
 
   const questions: QuestionDoc[] = qSnap.docs.map((d) => {
     const data = d.data();
@@ -2194,7 +2124,7 @@ export async function submitQuizInApp(payload: {
       startedAt: Timestamp.fromMillis(startedAtMs),
       submittedAt: serverTimestamp(),
       durationSeconds,
-      attemptNumber: nextAttemptNumber,
+      attemptNumber: 1,
       sessionId,
       tabSwitchCount: Math.max(0, Math.min(9999, Math.floor(Number(tabSwitchCount) || 0))),
       deviceInfo: cleanDeviceInfo,
@@ -2240,6 +2170,12 @@ export async function submitQuizInApp(payload: {
         op(batch);
       }
       await batch.commit();
+    }
+
+    if (!isLegacyBooleanSingleAttempt && maxAttempts === 1 && emailHash) {
+      await setDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash), {
+        createdAt: serverTimestamp(),
+      }).catch(() => undefined);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();

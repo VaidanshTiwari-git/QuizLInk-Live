@@ -29,10 +29,10 @@ import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
+  checkEmailAttemptLocked,
   DEFAULT_PRIVACY_NOTICE,
   getOwnerPreviewQuiz,
   getPublicQuizBySlug,
-  getStudentResponsesByEmail,
   gradePreviewLocally,
   normalizeAttemptLimitPerEmail,
   submitQuizFeedback,
@@ -44,7 +44,6 @@ import {
   FormFieldDoc,
   QuestionDoc,
   QuizDoc,
-  QuizResponseDoc,
   StudentAnswerDraft,
   SubmissionResult,
 } from '../types/quiz';
@@ -84,10 +83,6 @@ interface SavedSessionState {
   respondentDetails: Record<string, string>;
   tabSwitchCount: number;
   verifiedAccessCode?: string;
-  attemptInfo?: {
-    attemptNumber: number;
-    maxAttempts: number;
-  };
 }
 
 const CountdownRingTimer: React.FC<{
@@ -226,16 +221,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [checkingResponses, setCheckingResponses] = useState(false);
   const [entryLookupError, setEntryLookupError] = useState<string | null>(null);
-  const [completedLookup, setCompletedLookup] = useState<{
-    email: string;
-    attemptsUsed: number;
-    maxAttempts: number;
-    latestResponse: QuizResponseDoc;
-  } | null>(null);
-  const [attemptInfo, setAttemptInfo] = useState<{
-    attemptNumber: number;
-    maxAttempts: number;
-  } | null>(null);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [rulesScrolledToBottom, setRulesScrolledToBottom] = useState(false);
   const [rulesReadChecked, setRulesReadChecked] = useState(false);
@@ -556,9 +541,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             if (parsed.verifiedAccessCode) {
               setVerifiedAccessCode(parsed.verifiedAccessCode);
             }
-            if (parsed.attemptInfo) {
-              setAttemptInfo(parsed.attemptInfo);
-            }
             const locked = Array.isArray(parsed.lockedQuestionIds) ? parsed.lockedQuestionIds : [];
             setLockedQuestionIds(locked);
 
@@ -641,7 +623,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       respondentDetails,
       tabSwitchCount,
       verifiedAccessCode,
-      ...(attemptInfo ? { attemptInfo } : {}),
     };
     sessionStorage.setItem(`quizlink_session_${quiz.id}`, JSON.stringify(payload));
   }, [
@@ -655,7 +636,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     respondentDetails,
     tabSwitchCount,
     verifiedAccessCode,
-    attemptInfo,
     stage,
   ]);
 
@@ -869,44 +849,19 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
 
     const maxAttempts = normalizeAttemptLimitPerEmail(quiz.attemptLimitPerEmail);
 
-    if (!isPreview && normalizedEmail) {
+    if (!isPreview && normalizedEmail && maxAttempts === 1) {
       setCheckingResponses(true);
       try {
-        const existingResponses = await getStudentResponsesByEmail(quiz.id, normalizedEmail);
-        const attemptsUsed = existingResponses.length;
-
-        if (maxAttempts > 0 && attemptsUsed >= maxAttempts) {
-          const latestResponse = existingResponses[existingResponses.length - 1];
-          setCompletedLookup({
-            email: normalizedEmail,
-            attemptsUsed,
-            maxAttempts,
-            latestResponse,
-          });
+        const isLocked = await checkEmailAttemptLocked(quiz.id, normalizedEmail);
+        if (isLocked) {
+          setEntryLookupError('You have already completed this quiz with this email.');
           return;
         }
-
-        setCompletedLookup(null);
-        setAttemptInfo({
-          attemptNumber: attemptsUsed + 1,
-          maxAttempts,
-        });
-      } catch (err) {
-        setEntryLookupError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to check previous attempts right now. Please try again.'
-        );
-        return;
+      } catch {
+        // Server-side attemptLocks still enforce the limit on submission
       } finally {
         setCheckingResponses(false);
       }
-    } else {
-      setCompletedLookup(null);
-      setAttemptInfo({
-        attemptNumber: 1,
-        maxAttempts,
-      });
     }
 
     submittedOnceRef.current = false;
@@ -919,41 +874,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     setStartedAtMs(Date.now());
     setCurrentIdx(0);
     setStage('quiz');
-  };
-
-  const handleViewCompletedResult = () => {
-    if (!quiz || !completedLookup) return;
-    const latest = completedLookup.latestResponse;
-    const isPending = latest.graded === false;
-    const emailField = formFields.find((f) => f.type === 'email' || f.key === 'email');
-    const emailKey = emailField?.key || 'email';
-
-    setRespondentDetails((prev) => ({
-      ...prev,
-      ...latest.respondentDetails,
-      [emailKey]: latest.email || completedLookup.email,
-      email: latest.email || completedLookup.email,
-    }));
-
-    setResult({
-      responseId: latest.id,
-      thankYouMessage: quiz.thankYouMessage || 'Thank you for completing this assessment.',
-      resultMessage: quiz.resultMessage || '',
-      showScoreImmediately: !isPending && quiz.showScoreImmediately,
-      showAnswersAfterSubmit: false,
-      score: latest.score,
-      totalPoints: latest.totalPoints,
-      percentage: latest.percentage,
-      passed: latest.passed,
-      rank: latest.rank,
-      durationSeconds: latest.durationSeconds,
-      passPercent: quiz.passPercent,
-      pendingGrading: isPending,
-      email: latest.email || completedLookup.email,
-      submittedAt: latest.submittedAt,
-      certificateTypeId: latest.certificateTypeId,
-    });
-    setStage('result');
   };
 
   const handleSelectOption = (q: QuestionDoc, optionId: string) => {
@@ -1410,95 +1330,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 </div>
               )}
 
-            {completedLookup ? (
-              <div className="space-y-5 text-left">
-                <div
-                  className={`rounded-xl border p-5 space-y-4 ${optionIdleClass}`}
-                  style={optionIdleStyle}
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: buttonColor, color: buttonTextColor }}
-                    >
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <h2 className="text-base sm:text-lg font-bold wrap-anywhere">
-                        You have already completed this quiz.
-                      </h2>
-                      <p className="text-xs opacity-80 wrap-anywhere">
-                        {completedLookup.email} · Attempts used: {completedLookup.attemptsUsed} of{' '}
-                        {completedLookup.maxAttempts} · Submitted{' '}
-                        {formatDateTime(completedLookup.latestResponse.submittedAt)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div
-                      className={`rounded-xl border p-3.5 ${
-                        isLightText ? 'bg-white/10 text-white' : 'bg-white/90 text-slate-900'
-                      }`}
-                      style={{ borderColor: dividerStyle.borderColor }}
-                    >
-                      <p className="text-xs font-medium opacity-75">Latest Score</p>
-                      <p className="text-base font-bold tabular-nums mt-1">
-                        {completedLookup.latestResponse.graded === false
-                          ? 'Pending grading'
-                          : !quiz.showScoreImmediately
-                          ? 'Recorded'
-                          : `${completedLookup.latestResponse.score} / ${completedLookup.latestResponse.totalPoints} (${completedLookup.latestResponse.percentage}%)`}
-                      </p>
-                    </div>
-                    <div
-                      className={`rounded-xl border p-3.5 ${
-                        isLightText ? 'bg-white/10 text-white' : 'bg-white/90 text-slate-900'
-                      }`}
-                      style={{ borderColor: dividerStyle.borderColor }}
-                    >
-                      <p className="text-xs font-medium opacity-75">Status</p>
-                      <p className="text-base font-bold mt-1">
-                        {completedLookup.latestResponse.graded === false
-                          ? 'Pending grading'
-                          : !quiz.showScoreImmediately
-                          ? 'Completed'
-                          : completedLookup.latestResponse.passed
-                          ? 'Passed'
-                          : 'Failed'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <button
-                    type="button"
-                    onClick={handleViewCompletedResult}
-                    className="flex-1 py-3.5 min-h-[48px] rounded-xl text-sm sm:text-base font-semibold shadow-sm transition-transform active:scale-[0.99] hover:opacity-95"
-                    style={{
-                      backgroundColor: buttonColor,
-                      color: buttonTextColor,
-                      fontFamily: fontFamilyCss,
-                    }}
-                  >
-                    View my result
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCompletedLookup(null);
-                      setEntryLookupError(null);
-                    }}
-                    className={`sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl border text-sm font-medium transition-colors ${optionIdleClass}`}
-                    style={optionIdleStyle}
-                  >
-                    Use a different email
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
                 <div className="space-y-4">
                   {formFields.map((field) => {
                     const value = respondentDetails[field.key] || '';
@@ -1644,10 +1475,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   }}
                 >
                   {checkingResponses && <InlineSpinner className="w-4 h-4" />}
-                  {checkingResponses ? 'Checking responses...' : 'Continue'}
+                  {checkingResponses ? 'Starting...' : 'Continue'}
                 </button>
-              </>
-            )}
             </div>
           </motion.form>
         )}
@@ -1688,16 +1517,6 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                       <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
                         Progress
                       </span>
-                      {attemptInfo && (attemptInfo.attemptNumber > 1 || attemptInfo.maxAttempts > 1) && (
-                        <span
-                          className="text-xs font-semibold px-2 py-0.5 rounded-full border border-current/20 bg-black/5 tabular-nums"
-                          style={{ color: textColor }}
-                        >
-                          {attemptInfo.maxAttempts > 0
-                            ? `Attempt ${attemptInfo.attemptNumber} of ${attemptInfo.maxAttempts}`
-                            : `Attempt ${attemptInfo.attemptNumber}`}
-                        </span>
-                      )}
                     </div>
                     <p className="text-sm sm:text-base font-bold tabular-nums">
                       Question {currentIdx + 1} of {questions.length}
