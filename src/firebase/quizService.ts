@@ -315,6 +315,17 @@ function toNullableDate(val: unknown): Date | null {
   return null;
 }
 
+export function normalizeAttemptLimitPerEmail(value: unknown): number {
+  if (value === true) return 1;
+  if (value === false) return 0;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const rounded = Math.round(value);
+    if (rounded <= 0) return 0;
+    return Math.min(50, rounded);
+  }
+  return 1;
+}
+
 function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
   const themeRaw = (data.theme as Record<string, unknown>) || {};
   const feedbackRaw = (data.feedbackConfig as Record<string, unknown>) || {};
@@ -346,7 +357,7 @@ function mapQuizDoc(id: string, data: Record<string, unknown>): QuizDoc {
     startAt: toNullableDate(data.startAt),
     endAt: toNullableDate(data.endAt),
     timeLimitMinutes: Number(data.timeLimitMinutes || 0),
-    attemptLimitPerEmail: Boolean(data.attemptLimitPerEmail),
+    attemptLimitPerEmail: normalizeAttemptLimitPerEmail(data.attemptLimitPerEmail),
     shuffleQuestions: Boolean(data.shuffleQuestions),
     shuffleOptions: Boolean(data.shuffleOptions),
     showScoreImmediately: Boolean(data.showScoreImmediately),
@@ -636,7 +647,7 @@ export async function createNewQuiz(ownerId: string): Promise<string> {
       startAt: null,
       endAt: null,
       timeLimitMinutes: 0,
-      attemptLimitPerEmail: false,
+      attemptLimitPerEmail: 1,
       shuffleQuestions: false,
       shuffleOptions: false,
       showScoreImmediately: true,
@@ -872,7 +883,7 @@ export async function saveQuizDraft(
     startAt: Date | null;
     endAt: Date | null;
     timeLimitMinutes: number;
-    attemptLimitPerEmail: boolean;
+    attemptLimitPerEmail: number;
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
     showScoreImmediately: boolean;
@@ -922,7 +933,7 @@ export async function saveQuizDraft(
       startAt: quizPatch.startAt ? Timestamp.fromDate(quizPatch.startAt) : null,
       endAt: quizPatch.endAt ? Timestamp.fromDate(quizPatch.endAt) : null,
       timeLimitMinutes: Math.max(0, Math.min(1440, Number(quizPatch.timeLimitMinutes) || 0)),
-      attemptLimitPerEmail: Boolean(quizPatch.attemptLimitPerEmail),
+      attemptLimitPerEmail: normalizeAttemptLimitPerEmail(quizPatch.attemptLimitPerEmail),
       shuffleQuestions: Boolean(quizPatch.shuffleQuestions),
       shuffleOptions: Boolean(quizPatch.shuffleOptions),
       showScoreImmediately: Boolean(quizPatch.showScoreImmediately),
@@ -1250,7 +1261,7 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
       startAt: data.quiz.startAt ? Timestamp.fromDate(data.quiz.startAt) : null,
       endAt: data.quiz.endAt ? Timestamp.fromDate(data.quiz.endAt) : null,
       timeLimitMinutes: Math.max(0, Math.min(1440, Number(data.quiz.timeLimitMinutes) || 0)),
-      attemptLimitPerEmail: Boolean(data.quiz.attemptLimitPerEmail),
+      attemptLimitPerEmail: normalizeAttemptLimitPerEmail(data.quiz.attemptLimitPerEmail),
       shuffleQuestions: Boolean(data.quiz.shuffleQuestions),
       shuffleOptions: Boolean(data.quiz.shuffleOptions),
       showScoreImmediately: Boolean(data.quiz.showScoreImmediately),
@@ -1321,7 +1332,7 @@ export async function duplicateQuiz(quizId: string, ownerId: string): Promise<st
         startAt: data.quiz.startAt,
         endAt: data.quiz.endAt,
         timeLimitMinutes: data.quiz.timeLimitMinutes,
-        attemptLimitPerEmail: data.quiz.attemptLimitPerEmail,
+        attemptLimitPerEmail: normalizeAttemptLimitPerEmail(data.quiz.attemptLimitPerEmail),
         shuffleQuestions: data.quiz.shuffleQuestions,
         shuffleOptions: data.quiz.shuffleOptions,
         showScoreImmediately: data.quiz.showScoreImmediately,
@@ -1655,7 +1666,9 @@ export async function deleteSingleResponse(
       getDoc(respRef),
       getDocs(collection(db, 'quizzes', quiz.id, 'responses', responseId, 'answers')),
     ]);
-    const deletedEmail = respSnap.exists() ? String(respSnap.data().email || '').toLowerCase() : '';
+    const deletedEmail = respSnap.exists()
+      ? String(respSnap.data().email || '').trim().toLowerCase()
+      : '';
 
     const batch = writeBatch(db);
     for (const a of ansSnap.docs) {
@@ -1663,6 +1676,8 @@ export async function deleteSingleResponse(
     }
     batch.delete(respRef);
     await batch.commit();
+
+    await deleteDoc(doc(db, 'quizzes', quiz.id, 'feedback', responseId)).catch(() => undefined);
 
     if (deletedEmail) {
       const remainingSameEmail = await getDocs(
@@ -1689,6 +1704,78 @@ export async function deleteSingleResponse(
       responseId,
       `Deleted response ${responseId}`
     );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteAllResponsesForEmail(
+  quiz: QuizDoc,
+  email: string,
+  ownerId: string
+): Promise<string[]> {
+  const normalized = email.trim().toLowerCase();
+  const path = `quizzes/${quiz.id}/responses`;
+  if (!normalized) return [];
+
+  try {
+    const allRespSnap = await getDocs(collection(db, 'quizzes', quiz.id, 'responses'));
+    const matchingDocs = allRespSnap.docs.filter((d) => {
+      const data = d.data();
+      const docEmail = String(data.email || '').trim().toLowerCase();
+      return docEmail === normalized;
+    });
+
+    if (matchingDocs.length === 0) {
+      return [];
+    }
+
+    const deleteRefs: Array<ReturnType<typeof doc>> = [];
+    const deletedIds: string[] = [];
+
+    for (const respDoc of matchingDocs) {
+      deletedIds.push(respDoc.id);
+      const ansSnap = await getDocs(
+        collection(db, 'quizzes', quiz.id, 'responses', respDoc.id, 'answers')
+      );
+      for (const a of ansSnap.docs) {
+        deleteRefs.push(a.ref);
+      }
+      deleteRefs.push(respDoc.ref);
+    }
+
+    for (let i = 0; i < deleteRefs.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const ref of deleteRefs.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    await Promise.all(
+      deletedIds.map((respId) =>
+        deleteDoc(doc(db, 'quizzes', quiz.id, 'feedback', respId)).catch(() => undefined)
+      )
+    );
+
+    const emailHash = await sha256Hex(`${quiz.id}:${normalized}`);
+    await deleteDoc(doc(db, 'quizzes', quiz.id, 'attemptLocks', emailHash)).catch(() => undefined);
+
+    const remainingCount = Math.max(0, allRespSnap.size - matchingDocs.length);
+    await updateDoc(doc(db, 'quizzes', quiz.id), {
+      responseCount: remainingCount,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logAuditEvent(
+      ownerId,
+      'delete_response',
+      quiz.id,
+      deletedIds[0],
+      `Deleted ${deletedIds.length} response(s) and user data for ${normalized}`
+    );
+
+    return deletedIds;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1874,6 +1961,68 @@ export function subscribeQuizFeedback(
   );
 }
 
+function mapResponseDoc(id: string, data: Record<string, unknown>): QuizResponseDoc {
+  const dev = (data.deviceInfo as Record<string, unknown>) || {};
+  return {
+    id,
+    respondentDetails: (data.respondentDetails as Record<string, string>) || {},
+    email: String(data.email || ''),
+    score: Number(data.score ?? 0),
+    totalPoints: Number(data.totalPoints ?? 0),
+    percentage: Number(data.percentage ?? 0),
+    passed: Boolean(data.passed),
+    rank: Number(data.rank ?? 1),
+    startedAt: toDate(data.startedAt),
+    submittedAt: toDate(data.submittedAt),
+    durationSeconds: Number(data.durationSeconds ?? 0),
+    attemptNumber: Number(data.attemptNumber ?? 1),
+    sessionId: String(data.sessionId || id),
+    tabSwitchCount: Number(data.tabSwitchCount ?? 0),
+    deviceInfo: {
+      browser: String(dev.browser || 'Unknown'),
+      os: String(dev.os || 'Unknown'),
+      userAgent: String(dev.userAgent || ''),
+    },
+    graded: data.graded !== false,
+    certificateTypeId:
+      typeof data.certificateTypeId === 'string' ? data.certificateTypeId : '',
+  };
+}
+
+export async function getStudentResponsesByEmail(
+  quizId: string,
+  email: string
+): Promise<QuizResponseDoc[]> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !isValidEmail(normalized)) return [];
+  const path = `quizzes/${quizId}/responses`;
+  try {
+    const q = query(
+      collection(db, 'quizzes', quizId, 'responses'),
+      where('email', '==', normalized)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapResponseDoc(d.id, d.data()))
+      .sort((a, b) => {
+        const timeDiff = a.submittedAt.getTime() - b.submittedAt.getTime();
+        if (timeDiff !== 0) return timeDiff;
+        return a.attemptNumber - b.attemptNumber;
+      });
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      code === 'permission-denied' ||
+      msg.toLowerCase().includes('permission') ||
+      msg.toLowerCase().includes('insufficient')
+    ) {
+      throw new Error(`Missing or insufficient permissions for path: ${path}`);
+    }
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 export async function checkEmailAttemptLocked(quizId: string, email: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
   if (!normalized || !isValidEmail(normalized)) return false;
@@ -1986,14 +2135,26 @@ export async function submitQuizInApp(payload: {
     sanitizedDetails.email = fallbackEmail;
   }
 
+  const rawAttemptLimit = quizSnap.data().attemptLimitPerEmail;
+  const isLegacyBooleanSingleAttempt = rawAttemptLimit === true;
+  const maxAttempts = normalizeAttemptLimitPerEmail(rawAttemptLimit);
+  const existingResponses = await getStudentResponsesByEmail(quizId, emailValue);
+  const attemptsUsed = existingResponses.length;
+
+  if (maxAttempts > 0 && attemptsUsed >= maxAttempts) {
+    throw new Error('You have already completed this quiz.');
+  }
+
   let emailHash = '';
-  if (quiz.attemptLimitPerEmail) {
+  if (isLegacyBooleanSingleAttempt) {
     emailHash = await sha256Hex(`${quizId}:${emailValue}`);
     const lockSnap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
     if (lockSnap.exists()) {
-      throw new Error('A response has already been submitted for this email address.');
+      throw new Error('You have already completed this quiz.');
     }
   }
+
+  const nextAttemptNumber = attemptsUsed + 1;
 
   const questions: QuestionDoc[] = qSnap.docs.map((d) => {
     const data = d.data();
@@ -2033,14 +2194,14 @@ export async function submitQuizInApp(payload: {
       startedAt: Timestamp.fromMillis(startedAtMs),
       submittedAt: serverTimestamp(),
       durationSeconds,
-      attemptNumber: 1,
+      attemptNumber: nextAttemptNumber,
       sessionId,
       tabSwitchCount: Math.max(0, Math.min(9999, Math.floor(Number(tabSwitchCount) || 0))),
       deviceInfo: cleanDeviceInfo,
     })
   );
 
-  if (quiz.attemptLimitPerEmail && emailHash) {
+  if (isLegacyBooleanSingleAttempt && emailHash) {
     ops.push((b) =>
       b.set(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash), {
         createdAt: serverTimestamp(),

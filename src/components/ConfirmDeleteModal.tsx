@@ -8,6 +8,7 @@ interface ConfirmDeleteModalProps {
   description: string;
   requireTypedTitle?: string;
   confirmLabel?: string;
+  children?: React.ReactNode;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }
@@ -18,6 +19,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   description,
   requireTypedTitle,
   confirmLabel = 'Delete permanently',
+  children,
   onCancel,
   onConfirm,
 }) => {
@@ -71,6 +73,8 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
         </div>
 
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{description}</p>
+
+        {children}
 
         {requireTypedTitle && (
           <div className="space-y-2">

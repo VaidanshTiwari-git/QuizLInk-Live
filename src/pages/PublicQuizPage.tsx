@@ -29,11 +29,12 @@ import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
-  checkEmailAttemptLocked,
   DEFAULT_PRIVACY_NOTICE,
   getOwnerPreviewQuiz,
   getPublicQuizBySlug,
+  getStudentResponsesByEmail,
   gradePreviewLocally,
+  normalizeAttemptLimitPerEmail,
   submitQuizFeedback,
   submitQuizInApp,
 } from '../firebase/quizService';
@@ -43,6 +44,7 @@ import {
   FormFieldDoc,
   QuestionDoc,
   QuizDoc,
+  QuizResponseDoc,
   StudentAnswerDraft,
   SubmissionResult,
 } from '../types/quiz';
@@ -82,6 +84,10 @@ interface SavedSessionState {
   respondentDetails: Record<string, string>;
   tabSwitchCount: number;
   verifiedAccessCode?: string;
+  attemptInfo?: {
+    attemptNumber: number;
+    maxAttempts: number;
+  };
 }
 
 const CountdownRingTimer: React.FC<{
@@ -218,6 +224,18 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
   // Entry form & Quiz rules gating
   const [respondentDetails, setRespondentDetails] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [checkingResponses, setCheckingResponses] = useState(false);
+  const [entryLookupError, setEntryLookupError] = useState<string | null>(null);
+  const [completedLookup, setCompletedLookup] = useState<{
+    email: string;
+    attemptsUsed: number;
+    maxAttempts: number;
+    latestResponse: QuizResponseDoc;
+  } | null>(null);
+  const [attemptInfo, setAttemptInfo] = useState<{
+    attemptNumber: number;
+    maxAttempts: number;
+  } | null>(null);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [rulesScrolledToBottom, setRulesScrolledToBottom] = useState(false);
   const [rulesReadChecked, setRulesReadChecked] = useState(false);
@@ -538,6 +556,9 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
             if (parsed.verifiedAccessCode) {
               setVerifiedAccessCode(parsed.verifiedAccessCode);
             }
+            if (parsed.attemptInfo) {
+              setAttemptInfo(parsed.attemptInfo);
+            }
             const locked = Array.isArray(parsed.lockedQuestionIds) ? parsed.lockedQuestionIds : [];
             setLockedQuestionIds(locked);
 
@@ -620,6 +641,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
       respondentDetails,
       tabSwitchCount,
       verifiedAccessCode,
+      ...(attemptInfo ? { attemptInfo } : {}),
     };
     sessionStorage.setItem(`quizlink_session_${quiz.id}`, JSON.stringify(payload));
   }, [
@@ -633,6 +655,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     respondentDetails,
     tabSwitchCount,
     verifiedAccessCode,
+    attemptInfo,
     stage,
   ]);
 
@@ -681,8 +704,19 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         answers: latestAnswers,
       });
 
+      const emailField = formFields.find((f) => f.type === 'email' || f.key === 'email');
+      const submittedEmail = (
+        (emailField ? respondentDetails[emailField.key] : respondentDetails.email) || ''
+      )
+        .trim()
+        .toLowerCase();
+
       sessionStorage.removeItem(`quizlink_session_${quiz.id}`);
-      setResult(res);
+      setResult({
+        ...res,
+        email: submittedEmail,
+        submittedAt: new Date(),
+      });
       setStage('result');
     } catch (err: unknown) {
       submittedOnceRef.current = false;
@@ -701,6 +735,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     sessionId,
     tabSwitchCount,
     respondentDetails,
+    formFields,
   ]);
 
   // Animate score count-up on result screen
@@ -798,8 +833,9 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
 
   const handleStartQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consentChecked || (hasActiveRules && !rulesReadChecked) || !quiz) return;
+    if (!consentChecked || (hasActiveRules && !rulesReadChecked) || !quiz || checkingResponses) return;
 
+    setEntryLookupError(null);
     const errors: Record<string, string> = {};
     let emailFieldKey = 'email';
     let emailVal = '';
@@ -809,7 +845,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
         errors[f.key] = `${f.label} is required.`;
         continue;
       }
-      if (f.type === 'email') {
+      if (f.type === 'email' || f.key === 'email') {
         emailFieldKey = f.key;
         emailVal = val;
         if (!isValidEmail(val)) {
@@ -823,24 +859,101 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    if (quiz.attemptLimitPerEmail && !isPreview && emailVal) {
+    const normalizedEmail = (emailVal || respondentDetails[emailFieldKey] || '').trim().toLowerCase();
+    if (normalizedEmail) {
+      setRespondentDetails((prev) => ({
+        ...prev,
+        [emailFieldKey]: normalizedEmail,
+      }));
+    }
+
+    const maxAttempts = normalizeAttemptLimitPerEmail(quiz.attemptLimitPerEmail);
+
+    if (!isPreview && normalizedEmail) {
+      setCheckingResponses(true);
       try {
-        const alreadyLocked = await checkEmailAttemptLocked(quiz.id, emailVal);
-        if (alreadyLocked) {
-          setFieldErrors({
-            [emailFieldKey]: 'A response has already been submitted for this email address.',
+        const existingResponses = await getStudentResponsesByEmail(quiz.id, normalizedEmail);
+        const attemptsUsed = existingResponses.length;
+
+        if (maxAttempts > 0 && attemptsUsed >= maxAttempts) {
+          const latestResponse = existingResponses[existingResponses.length - 1];
+          setCompletedLookup({
+            email: normalizedEmail,
+            attemptsUsed,
+            maxAttempts,
+            latestResponse,
           });
           return;
         }
-      } catch {
-        // Proceed; server rules & submit check enforce on final submission
+
+        setCompletedLookup(null);
+        setAttemptInfo({
+          attemptNumber: attemptsUsed + 1,
+          maxAttempts,
+        });
+      } catch (err) {
+        setEntryLookupError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to check previous attempts right now. Please try again.'
+        );
+        return;
+      } finally {
+        setCheckingResponses(false);
       }
+    } else {
+      setCompletedLookup(null);
+      setAttemptInfo({
+        attemptNumber: 1,
+        maxAttempts,
+      });
     }
 
+    submittedOnceRef.current = false;
+    setAnswers({});
+    setLockedQuestionIds([]);
+    setSubmitError(null);
+    setResult(null);
+    setTabSwitchCount(0);
+    setSessionId(generateId('sess'));
     setStartedAtMs(Date.now());
     setCurrentIdx(0);
-    setLockedQuestionIds([]);
     setStage('quiz');
+  };
+
+  const handleViewCompletedResult = () => {
+    if (!quiz || !completedLookup) return;
+    const latest = completedLookup.latestResponse;
+    const isPending = latest.graded === false;
+    const emailField = formFields.find((f) => f.type === 'email' || f.key === 'email');
+    const emailKey = emailField?.key || 'email';
+
+    setRespondentDetails((prev) => ({
+      ...prev,
+      ...latest.respondentDetails,
+      [emailKey]: latest.email || completedLookup.email,
+      email: latest.email || completedLookup.email,
+    }));
+
+    setResult({
+      responseId: latest.id,
+      thankYouMessage: quiz.thankYouMessage || 'Thank you for completing this assessment.',
+      resultMessage: quiz.resultMessage || '',
+      showScoreImmediately: !isPending && quiz.showScoreImmediately,
+      showAnswersAfterSubmit: false,
+      score: latest.score,
+      totalPoints: latest.totalPoints,
+      percentage: latest.percentage,
+      passed: latest.passed,
+      rank: latest.rank,
+      durationSeconds: latest.durationSeconds,
+      passPercent: quiz.passPercent,
+      pendingGrading: isPending,
+      email: latest.email || completedLookup.email,
+      submittedAt: latest.submittedAt,
+      certificateTypeId: latest.certificateTypeId,
+    });
+    setStage('result');
   };
 
   const handleSelectOption = (q: QuestionDoc, optionId: string) => {
@@ -1297,129 +1410,244 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 </div>
               )}
 
-            <div className="space-y-4">
-              {formFields.map((field) => {
-                const value = respondentDetails[field.key] || '';
-                const err = fieldErrors[field.key];
-                const inputId = `ff-${field.id}`;
-                return (
-                  <div key={field.id} className="space-y-1.5">
-                    <label htmlFor={inputId} className="block text-sm font-medium">
-                      {field.label}
-                      {(field.required || field.type === 'email') && (
-                        <span className="text-red-500 ml-1" aria-hidden="true">
-                          *
-                        </span>
-                      )}
-                    </label>
-
-                    {field.type === 'dropdown' || field.type === 'select' ? (
-                      <select
-                        id={inputId}
-                        value={value}
-                        onChange={(e) =>
-                          setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
-                      >
-                        <option value="">Select {field.label}...</option>
-                        {field.options.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    ) : field.type === 'yesno' ? (
-                      <select
-                        id={inputId}
-                        value={value}
-                        onChange={(e) =>
-                          setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
-                      >
-                        <option value="">Select...</option>
-                        <option value="Yes">Yes</option>
-                        <option value="No">No</option>
-                      </select>
-                    ) : (
-                      <input
-                        id={inputId}
-                        type={
-                          field.type === 'email'
-                            ? 'email'
-                            : field.type === 'number'
-                            ? 'number'
-                            : field.type === 'phone'
-                            ? 'tel'
-                            : 'text'
-                        }
-                        value={value}
-                        onChange={(e) =>
-                          setRespondentDetails((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
-                      />
-                    )}
-
-                    {err && (
-                      <p role="alert" className="text-xs font-medium text-red-500 wrap-anywhere">
-                        {err}
+            {completedLookup ? (
+              <div className="space-y-5 text-left">
+                <div
+                  className={`rounded-xl border p-5 space-y-4 ${optionIdleClass}`}
+                  style={optionIdleStyle}
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: buttonColor, color: buttonTextColor }}
+                    >
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <h2 className="text-base sm:text-lg font-bold wrap-anywhere">
+                        You have already completed this quiz.
+                      </h2>
+                      <p className="text-xs opacity-80 wrap-anywhere">
+                        {completedLookup.email} · Attempts used: {completedLookup.attemptsUsed} of{' '}
+                        {completedLookup.maxAttempts} · Submitted{' '}
+                        {formatDateTime(completedLookup.latestResponse.submittedAt)}
                       </p>
-                    )}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
 
-            {/* Privacy Notice & Consent */}
-            <div className="rounded-xl bg-white/85 border border-slate-200/80 text-slate-800 p-4 space-y-3 text-xs leading-relaxed shadow-xs text-left">
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-slate-900">Privacy &amp; Quiz Rules</p>
-                  <p className="mt-0.5 wrap-anywhere">
-                    {quiz.privacyNotice?.trim() || DEFAULT_PRIVACY_NOTICE}
-                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div
+                      className={`rounded-xl border p-3.5 ${
+                        isLightText ? 'bg-white/10 text-white' : 'bg-white/90 text-slate-900'
+                      }`}
+                      style={{ borderColor: dividerStyle.borderColor }}
+                    >
+                      <p className="text-xs font-medium opacity-75">Latest Score</p>
+                      <p className="text-base font-bold tabular-nums mt-1">
+                        {completedLookup.latestResponse.graded === false
+                          ? 'Pending grading'
+                          : !quiz.showScoreImmediately
+                          ? 'Recorded'
+                          : `${completedLookup.latestResponse.score} / ${completedLookup.latestResponse.totalPoints} (${completedLookup.latestResponse.percentage}%)`}
+                      </p>
+                    </div>
+                    <div
+                      className={`rounded-xl border p-3.5 ${
+                        isLightText ? 'bg-white/10 text-white' : 'bg-white/90 text-slate-900'
+                      }`}
+                      style={{ borderColor: dividerStyle.borderColor }}
+                    >
+                      <p className="text-xs font-medium opacity-75">Status</p>
+                      <p className="text-base font-bold mt-1">
+                        {completedLookup.latestResponse.graded === false
+                          ? 'Pending grading'
+                          : !quiz.showScoreImmediately
+                          ? 'Completed'
+                          : completedLookup.latestResponse.passed
+                          ? 'Passed'
+                          : 'Failed'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={handleViewCompletedResult}
+                    className="flex-1 py-3.5 min-h-[48px] rounded-xl text-sm sm:text-base font-semibold shadow-sm transition-transform active:scale-[0.99] hover:opacity-95"
+                    style={{
+                      backgroundColor: buttonColor,
+                      color: buttonTextColor,
+                      fontFamily: fontFamilyCss,
+                    }}
+                  >
+                    View my result
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletedLookup(null);
+                      setEntryLookupError(null);
+                    }}
+                    className={`sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl border text-sm font-medium transition-colors ${optionIdleClass}`}
+                    style={optionIdleStyle}
+                  >
+                    Use a different email
+                  </button>
                 </div>
               </div>
-              <label
-                className={`flex items-start gap-2.5 pt-1 ${
-                  hasActiveRules && !rulesReadChecked
-                    ? 'cursor-not-allowed opacity-60'
-                    : 'cursor-pointer'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={consentChecked}
-                  disabled={hasActiveRules && !rulesReadChecked}
-                  onChange={(e) => setConsentChecked(e.target.checked)}
-                  className="w-5 h-5 rounded border-slate-300 mt-0.5 shrink-0"
-                />
-                <span className="text-sm font-medium text-slate-900">
-                  I agree that all my details will be with the quiz organiser.
-                </span>
-              </label>
-              {hasActiveRules && !rulesReadChecked && (
-                <p className="text-xs text-slate-600">
-                  Open and confirm the quiz rules above before agreeing.
-                </p>
-              )}
-            </div>
+            ) : (
+              <>
+                <div className="space-y-4">
+                  {formFields.map((field) => {
+                    const value = respondentDetails[field.key] || '';
+                    const err = fieldErrors[field.key];
+                    const inputId = `ff-${field.id}`;
+                    return (
+                      <div key={field.id} className="space-y-1.5">
+                        <label htmlFor={inputId} className="block text-sm font-medium">
+                          {field.label}
+                          {(field.required || field.type === 'email') && (
+                            <span className="text-red-500 ml-1" aria-hidden="true">
+                              *
+                            </span>
+                          )}
+                        </label>
 
-            <button
-              type="submit"
-              disabled={!consentChecked || (hasActiveRules && !rulesReadChecked) || questions.length === 0}
-              className="w-full py-3.5 min-h-[50px] rounded-xl text-base font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-[0.99] hover:opacity-95"
-              style={{
-                backgroundColor: buttonColor,
-                color: buttonTextColor,
-                fontFamily: fontFamilyCss,
-              }}
-            >
-              Start Quiz
-            </button>
+                        {field.type === 'dropdown' || field.type === 'select' ? (
+                          <select
+                            id={inputId}
+                            value={value}
+                            onChange={(e) =>
+                              setRespondentDetails((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value,
+                              }))
+                            }
+                            className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
+                          >
+                            <option value="">Select {field.label}...</option>
+                            {field.options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : field.type === 'yesno' ? (
+                          <select
+                            id={inputId}
+                            value={value}
+                            onChange={(e) =>
+                              setRespondentDetails((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value,
+                              }))
+                            }
+                            className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl"
+                          >
+                            <option value="">Select...</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                          </select>
+                        ) : (
+                          <input
+                            id={inputId}
+                            type={
+                              field.type === 'email'
+                                ? 'email'
+                                : field.type === 'number'
+                                ? 'number'
+                                : field.type === 'phone'
+                                ? 'tel'
+                                : 'text'
+                            }
+                            value={value}
+                            onChange={(e) =>
+                              setRespondentDetails((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value,
+                              }))
+                            }
+                            className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                          />
+                        )}
+
+                        {err && (
+                          <p role="alert" className="text-xs font-medium text-red-500 wrap-anywhere">
+                            {err}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Privacy Notice & Consent */}
+                <div className="rounded-xl bg-white/85 border border-slate-200/80 text-slate-800 p-4 space-y-3 text-xs leading-relaxed shadow-xs text-left">
+                  <div className="flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-slate-900">Privacy &amp; Quiz Rules</p>
+                      <p className="mt-0.5 wrap-anywhere">
+                        {quiz.privacyNotice?.trim() || DEFAULT_PRIVACY_NOTICE}
+                      </p>
+                    </div>
+                  </div>
+                  <label
+                    className={`flex items-start gap-2.5 pt-1 ${
+                      hasActiveRules && !rulesReadChecked
+                        ? 'cursor-not-allowed opacity-60'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={consentChecked}
+                      disabled={hasActiveRules && !rulesReadChecked}
+                      onChange={(e) => setConsentChecked(e.target.checked)}
+                      className="w-5 h-5 rounded border-slate-300 mt-0.5 shrink-0"
+                    />
+                    <span className="text-sm font-medium text-slate-900">
+                      I agree that all my details will be with the quiz organiser.
+                    </span>
+                  </label>
+                  {hasActiveRules && !rulesReadChecked && (
+                    <p className="text-xs text-slate-600">
+                      Open and confirm the quiz rules above before agreeing.
+                    </p>
+                  )}
+                </div>
+
+                {entryLookupError && (
+                  <div
+                    role="alert"
+                    className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3.5 wrap-anywhere text-left"
+                  >
+                    {entryLookupError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    checkingResponses ||
+                    !consentChecked ||
+                    (hasActiveRules && !rulesReadChecked) ||
+                    questions.length === 0
+                  }
+                  className="w-full py-3.5 min-h-[50px] rounded-xl text-base font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-[0.99] hover:opacity-95 inline-flex items-center justify-center gap-2"
+                  style={{
+                    backgroundColor: buttonColor,
+                    color: buttonTextColor,
+                    fontFamily: fontFamilyCss,
+                  }}
+                >
+                  {checkingResponses && <InlineSpinner className="w-4 h-4" />}
+                  {checkingResponses ? 'Checking responses...' : 'Continue'}
+                </button>
+              </>
+            )}
             </div>
           </motion.form>
         )}
@@ -1456,9 +1684,21 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5">
-                    <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
-                      Progress
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
+                        Progress
+                      </span>
+                      {attemptInfo && (attemptInfo.attemptNumber > 1 || attemptInfo.maxAttempts > 1) && (
+                        <span
+                          className="text-xs font-semibold px-2 py-0.5 rounded-full border border-current/20 bg-black/5 tabular-nums"
+                          style={{ color: textColor }}
+                        >
+                          {attemptInfo.maxAttempts > 0
+                            ? `Attempt ${attemptInfo.attemptNumber} of ${attemptInfo.maxAttempts}`
+                            : `Attempt ${attemptInfo.attemptNumber}`}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-sm sm:text-base font-bold tabular-nums">
                       Question {currentIdx + 1} of {questions.length}
                     </p>
@@ -1833,6 +2073,13 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                 (quiz.certificatesReleased === false ||
                   (hasTopNRules && quiz.certificatesReleased !== true));
 
+              const emailField = formFields.find((f) => f.type === 'email' || f.key === 'email');
+              const effectiveEmail =
+                result.email ||
+                respondentDetails.email ||
+                (emailField ? respondentDetails[emailField.key] : '') ||
+                '';
+
               const plan = resolveResponseCertificatePlan(
                 quiz,
                 {
@@ -1842,7 +2089,8 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   passed: Boolean(result.passed),
                   rank: result.rank ?? 1,
                   respondentDetails,
-                  email: respondentDetails.email,
+                  email: effectiveEmail,
+                  certificateTypeId: result.certificateTypeId,
                   pendingGrading: result.pendingGrading,
                 },
                 formFields
@@ -1863,7 +2111,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
               const certData: CertificateData = {
                 studentName: extractStudentCertificateName(
                   respondentDetails,
-                  respondentDetails.email,
+                  effectiveEmail,
                   formFields
                 ),
                 quizTitle: quiz.title,
@@ -1872,7 +2120,7 @@ export const PublicQuizPage: React.FC<{ isPreviewRoute?: boolean }> = ({
                   : `${result.score ?? 0} / ${result.totalPoints ?? 0}`,
                 percentText: result.pendingGrading ? 'Recorded' : `${result.percentage ?? 0}%`,
                 rankText: result.pendingGrading ? 'Pending' : `#${result.rank ?? 1}`,
-                dateText: formatCertificateDate(new Date()),
+                dateText: formatCertificateDate(result.submittedAt || new Date()),
                 certificateId: certId,
                 organiserName: certDesign.organiserName,
                 isPendingGrading: Boolean(result.pendingGrading),

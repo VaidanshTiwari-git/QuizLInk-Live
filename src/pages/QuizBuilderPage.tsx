@@ -52,6 +52,7 @@ import {
   getQuizBuilderData,
   MAX_ORGANISERS_COUNT,
   MAX_QUIZ_RULES_LENGTH,
+  normalizeAttemptLimitPerEmail,
   publishQuiz,
   saveQuizDraft,
   updateQuizStatus,
@@ -227,7 +228,7 @@ export const QuizBuilderPage: React.FC = () => {
   const [newAccessCode, setNewAccessCode] = useState('');
 
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(0);
-  const [attemptLimitPerEmail, setAttemptLimitPerEmail] = useState(false);
+  const [attemptLimitPerEmail, setAttemptLimitPerEmail] = useState(1);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
   const [showScoreImmediately, setShowScoreImmediately] = useState(true);
@@ -397,7 +398,7 @@ export const QuizBuilderPage: React.FC = () => {
         setEndAtStr(toDateTimeLocalValue(data.quiz.endAt));
         setAccessCodeHash(data.quiz.accessCodeHash);
         setTimeLimitMinutes(data.quiz.timeLimitMinutes);
-        setAttemptLimitPerEmail(data.quiz.attemptLimitPerEmail);
+        setAttemptLimitPerEmail(normalizeAttemptLimitPerEmail(data.quiz.attemptLimitPerEmail));
         setShuffleQuestions(data.quiz.shuffleQuestions);
         setShuffleOptions(data.quiz.shuffleOptions);
         setShowScoreImmediately(data.quiz.showScoreImmediately);
@@ -538,6 +539,12 @@ export const QuizBuilderPage: React.FC = () => {
     const effectiveTimeLimitMinutes = committedValues.has('timeLimitMinutes')
       ? Number(committedValues.get('timeLimitMinutes'))
       : timeLimitMinutes;
+    const effectiveAttemptLimitPerEmail =
+      attemptLimitPerEmail === 0
+        ? 0
+        : committedValues.has('attemptLimitPerEmail')
+        ? Number(committedValues.get('attemptLimitPerEmail'))
+        : attemptLimitPerEmail;
     const effectivePassPercent = committedValues.has('passPercent')
       ? Number(committedValues.get('passPercent'))
       : passPercent;
@@ -571,7 +578,7 @@ export const QuizBuilderPage: React.FC = () => {
           startAt: fromDateTimeLocalValue(effectiveStartAtStr),
           endAt: fromDateTimeLocalValue(effectiveEndAtStr),
           timeLimitMinutes: effectiveTimeLimitMinutes,
-          attemptLimitPerEmail,
+          attemptLimitPerEmail: effectiveAttemptLimitPerEmail,
           shuffleQuestions,
           shuffleOptions,
           showScoreImmediately,
@@ -1015,7 +1022,7 @@ export const QuizBuilderPage: React.FC = () => {
     setTimeLimitMinutes(0);
     setStartAtStr('');
     setEndAtStr('');
-    setAttemptLimitPerEmail(false);
+    setAttemptLimitPerEmail(1);
     setTabSwitchTracking(true);
     setShuffleQuestions(false);
     setShuffleOptions(false);
@@ -2642,16 +2649,59 @@ export const QuizBuilderPage: React.FC = () => {
               </div>
 
               <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-slate-200/80 dark:border-slate-800/80">
-                <SettingsSwitchRow
-                  id="attempt-limit"
-                  label="Limit attempts per email"
-                  help="Allow each email address to submit only one response."
-                  checked={attemptLimitPerEmail}
-                  onChange={(checked) => {
-                    setAttemptLimitPerEmail(checked);
-                    markDirty();
-                  }}
-                />
+                <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="attempt-limit"
+                      className="block text-sm font-medium text-slate-900 dark:text-slate-100"
+                    >
+                      Maximum attempts per email
+                    </label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      How many times the same email can submit this quiz.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {attemptLimitPerEmail === 0
+                        ? 'Unlimited'
+                        : `${attemptLimitPerEmail} ${
+                            attemptLimitPerEmail === 1 ? 'attempt' : 'attempts'
+                          }`}
+                    </span>
+                    <NumericInput
+                      id="attempt-limit"
+                      ariaLabel="Maximum attempts per email"
+                      value={attemptLimitPerEmail === 0 ? 1 : attemptLimitPerEmail}
+                      min={1}
+                      max={50}
+                      step={1}
+                      defaultValue={1}
+                      disabled={attemptLimitPerEmail === 0}
+                      onChangeRaw={markDirty}
+                      onCommit={(nextVal) => {
+                        setAttemptLimitPerEmail(nextVal);
+                        markDirty();
+                      }}
+                      registerCommit={attemptLimitPerEmail > 0 ? registerNumericCommit : undefined}
+                      commitKey="attemptLimitPerEmail"
+                      wrapperClassName="w-28 shrink-0"
+                      className="px-2.5 py-1.5 text-sm sm:text-xs font-mono"
+                    />
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={attemptLimitPerEmail === 0}
+                        onChange={(e) => {
+                          setAttemptLimitPerEmail(e.target.checked ? 0 : 1);
+                          markDirty();
+                        }}
+                        className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-blue-600"
+                      />
+                      Unlimited
+                    </label>
+                  </div>
+                </div>
                 <SettingsSwitchRow
                   id="tab-switch"
                   label="Track tab switches"

@@ -16,6 +16,7 @@ import {
   Search,
   Share2,
   Star,
+  Trash2,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { Navbar } from '../components/Navbar';
 import { OwnerBackButton } from '../components/OwnerBackButton';
 import { Pagination } from '../components/Pagination';
@@ -41,6 +43,8 @@ import { FullPageSpinner, InlineSpinner } from '../components/Spinner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import {
+  deleteAllResponsesForEmail,
+  deleteSingleResponse,
   generateCertificatesForQuiz,
   getAllResponseAnswers,
   getQuizBuilderData,
@@ -162,6 +166,8 @@ export const ResponsesPage: React.FC = () => {
   const [summaryFilter, setSummaryFilter] = useState<
     'all' | 'total' | 'average' | 'highest' | 'passRate' | 'today'
   >('all');
+  const [responseToDelete, setResponseToDelete] = useState<QuizResponseDoc | null>(null);
+  const [deleteAllForUser, setDeleteAllForUser] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
 
@@ -822,6 +828,39 @@ export const ResponsesPage: React.FC = () => {
     } finally {
       setExportingType(null);
     }
+  };
+
+  const sameEmailResponseCount = useMemo(() => {
+    if (!responseToDelete?.email) return 0;
+    const targetEmail = responseToDelete.email.trim().toLowerCase();
+    if (!targetEmail) return 0;
+    return responses.filter((r) => r.email.trim().toLowerCase() === targetEmail).length;
+  }, [responses, responseToDelete]);
+
+  const handleConfirmDeleteResponse = async () => {
+    if (!quiz || !user || !responseToDelete) return;
+    const targetEmail = (responseToDelete.email || '').trim().toLowerCase();
+    let removedIds: string[] = [responseToDelete.id];
+
+    if (deleteAllForUser && sameEmailResponseCount > 1 && targetEmail) {
+      removedIds = await deleteAllResponsesForEmail(quiz, targetEmail, user.uid);
+    } else {
+      await deleteSingleResponse(quiz, responseToDelete.id, user.uid);
+    }
+
+    removedIds.forEach((id) => fetchedAnswerIdsRef.current.delete(id));
+    setAnswersMap((prev) => {
+      const next = { ...prev };
+      removedIds.forEach((id) => {
+        delete next[id];
+      });
+      return next;
+    });
+    if (initialCountRef.current !== null) {
+      initialCountRef.current = Math.max(0, initialCountRef.current - removedIds.length);
+    }
+    setResponseToDelete(null);
+    setDeleteAllForUser(false);
   };
 
   const renderSortIcon = (key: string) => {
@@ -1722,13 +1761,14 @@ export const ResponsesPage: React.FC = () => {
                           {renderSortIcon('submittedAt')}
                         </button>
                       </th>
+                      <th className="px-4 py-3 whitespace-nowrap text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                     {paginatedResponses.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={formFields.length + 7}
+                          colSpan={formFields.length + 8}
                           className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400"
                         >
                           No responses match your current search or filters.
@@ -1794,6 +1834,27 @@ export const ResponsesPage: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-slate-600 dark:text-slate-400 whitespace-nowrap text-xs">
                             {formatDateTime(resp.submittedAt)}
+                          </td>
+                          <td
+                            className="px-4 py-3 whitespace-nowrap text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteAllForUser(false);
+                                setResponseToDelete(resp);
+                              }}
+                              aria-label={`Delete response and user data for ${
+                                resp.respondentDetails?.full_name || resp.email || resp.id
+                              }`}
+                              title="Delete response and user data"
+                              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 border border-transparent hover:border-red-200 dark:hover:border-red-900/60 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Delete</span>
+                            </button>
                           </td>
                         </tr>
                         );
@@ -2128,6 +2189,47 @@ export const ResponsesPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      <ConfirmDeleteModal
+        key={responseToDelete?.id || 'delete-modal'}
+        isOpen={Boolean(responseToDelete)}
+        title="Delete response and user data?"
+        description={
+          responseToDelete
+            ? `This permanently deletes the response, submitted personal details, quiz answers, and feedback for ${
+                responseToDelete.respondentDetails?.full_name
+                  ? `${responseToDelete.respondentDetails.full_name} (${responseToDelete.email})`
+                  : responseToDelete.email || 'this respondent'
+              }. This action cannot be undone.`
+            : ''
+        }
+        confirmLabel={
+          deleteAllForUser && sameEmailResponseCount > 1
+            ? `Delete all ${sameEmailResponseCount} responses`
+            : 'Delete response & data'
+        }
+        onCancel={() => {
+          setResponseToDelete(null);
+          setDeleteAllForUser(false);
+        }}
+        onConfirm={handleConfirmDeleteResponse}
+      >
+        {responseToDelete && sameEmailResponseCount > 1 && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={deleteAllForUser}
+              onChange={(e) => setDeleteAllForUser(e.target.checked)}
+              className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 accent-red-600 shrink-0"
+            />
+            <span>
+              Also delete all <span className="font-semibold">{sameEmailResponseCount}</span>{' '}
+              responses and stored user data for{' '}
+              <span className="font-mono font-semibold">{responseToDelete.email}</span>
+            </span>
+          </label>
+        )}
+      </ConfirmDeleteModal>
     </div>
   );
 };

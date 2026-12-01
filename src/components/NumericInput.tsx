@@ -12,6 +12,7 @@ export interface NumericInputProps {
   className?: string;
   wrapperClassName?: string;
   placeholder?: string;
+  disabled?: boolean;
   onChangeRaw?: () => void;
   onCommit: (nextValue: number) => void;
   registerCommit?: (key: string, fn: (() => number) | null) => void;
@@ -85,6 +86,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   className = '',
   wrapperClassName = 'w-full',
   placeholder,
+  disabled = false,
   onChangeRaw,
   onCommit,
   registerCommit,
@@ -183,7 +185,9 @@ export const NumericInput: React.FC<NumericInputProps> = ({
 
   return (
     <div
-      className={`inline-flex items-stretch rounded-xl border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-800/95 overflow-hidden focus-within:ring-2 focus-within:ring-blue-600/35 focus-within:border-blue-600 dark:focus-within:ring-blue-400/35 dark:focus-within:border-blue-400 transition-colors duration-200 ${wrapperClassName}`}
+      className={`inline-flex items-stretch rounded-xl border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-800/95 overflow-hidden focus-within:ring-2 focus-within:ring-blue-600/35 focus-within:border-blue-600 dark:focus-within:ring-blue-400/35 dark:focus-within:border-blue-400 transition-colors duration-200 ${
+        disabled ? 'opacity-55 pointer-events-none' : ''
+      } ${wrapperClassName}`}
     >
       <input
         id={id}
@@ -200,6 +204,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
         }
         data-numeric-input="true"
         placeholder={placeholder}
+        disabled={disabled}
         value={rawText}
         onFocus={() => {
           isFocusedRef.current = true;
@@ -220,6 +225,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
       <div className="flex flex-col justify-center gap-0.5 py-1 pr-1 pl-0.5 shrink-0">
         <button
           type="button"
+          disabled={disabled}
           aria-label={`Increase ${ariaLabel || 'value'}`}
           onPointerDown={handlePointerDown(1)}
           onPointerUp={stopHold}
@@ -238,6 +244,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
         </button>
         <button
           type="button"
+          disabled={disabled}
           aria-label={`Decrease ${ariaLabel || 'value'}`}
           onPointerDown={handlePointerDown(-1)}
           onPointerUp={stopHold}

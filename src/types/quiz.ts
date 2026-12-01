@@ -194,7 +194,7 @@ export interface QuizDoc {
   startAt: Date | null;
   endAt: Date | null;
   timeLimitMinutes: number;
-  attemptLimitPerEmail: boolean;
+  attemptLimitPerEmail: number;
   shuffleQuestions: boolean;
   shuffleOptions: boolean;
   showScoreImmediately: boolean;
@@ -335,6 +335,9 @@ export interface SubmissionResult {
   answerReview?: AnswerReviewItem[];
   isPreview?: boolean;
   pendingGrading?: boolean;
+  email?: string;
+  submittedAt?: Date;
+  certificateTypeId?: string;
 }
 
 export interface StudentAnswerDraft {
