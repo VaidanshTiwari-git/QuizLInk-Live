@@ -1965,8 +1965,12 @@ export async function checkEmailAttemptLocked(quizId: string, email: string): Pr
   const normalized = email.trim().toLowerCase();
   if (!normalized || !isValidEmail(normalized)) return false;
   const emailHash = await sha256Hex(`${quizId}:${normalized}`);
-  const snap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
-  return snap.exists();
+  try {
+    const snap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
+    return snap.exists();
+  } catch {
+    return false;
+  }
 }
 
 export async function submitQuizInApp(payload: {
@@ -2080,9 +2084,16 @@ export async function submitQuizInApp(payload: {
   let emailHash = '';
   if (isLegacyBooleanSingleAttempt || maxAttempts === 1) {
     emailHash = await sha256Hex(`${quizId}:${emailValue}`);
-    const lockSnap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
-    if (lockSnap.exists()) {
-      throw new Error('You have already completed this quiz.');
+    try {
+      const lockSnap = await getDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash));
+      if (lockSnap.exists()) {
+        throw new Error('You have already completed this quiz.');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'You have already completed this quiz.') {
+        throw err;
+      }
+      // If rules restrict reading attemptLocks for students, the atomic create inside the batch enforces single-attempt.
     }
   }
 
@@ -2131,7 +2142,7 @@ export async function submitQuizInApp(payload: {
     })
   );
 
-  if (isLegacyBooleanSingleAttempt && emailHash) {
+  if ((isLegacyBooleanSingleAttempt || maxAttempts === 1) && emailHash) {
     ops.push((b) =>
       b.set(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash), {
         createdAt: serverTimestamp(),
@@ -2170,12 +2181,6 @@ export async function submitQuizInApp(payload: {
         op(batch);
       }
       await batch.commit();
-    }
-
-    if (!isLegacyBooleanSingleAttempt && maxAttempts === 1 && emailHash) {
-      await setDoc(doc(db, 'quizzes', quizId, 'attemptLocks', emailHash), {
-        createdAt: serverTimestamp(),
-      }).catch(() => undefined);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();

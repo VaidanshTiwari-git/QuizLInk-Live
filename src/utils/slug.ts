@@ -24,6 +24,7 @@ export const RESERVED_SLUGS = new Set([
   'register',
   'static',
   'assets',
+  'join',
 ]);
 
 const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';

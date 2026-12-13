@@ -5,7 +5,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../firebase/authContext';
 import { ThemeModeSwitcher } from './ThemeModeSwitcher';
 
-export const Navbar: React.FC = () => {
+export const Navbar: React.FC<{ hideAuth?: boolean }> = ({ hideAuth = false }) => {
   const { user, signInWithGoogle, signOut } = useAuth();
   const { reduceMotion, systemReduceMotion, effectiveReduceMotion, toggleReduceMotion } = useTheme();
   const location = useLocation();
@@ -73,50 +73,53 @@ export const Navbar: React.FC = () => {
         </div>
 
         {/* Zone 2: Concise navigation links */}
-        {user ? (
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <Link
-              to="/dashboard"
-              className={`ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${
-                location.pathname === '/dashboard'
-                  ? 'ql-header-nav-link-active text-slate-900 dark:text-white underline underline-offset-8'
-                  : ''
-              }`}
-            >
-              Dashboard
-            </Link>
-          </nav>
-        ) : (
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <Link
-              to="/#workflow"
-              onClick={(e) => {
-                if (location.pathname === '/') {
-                  e.preventDefault();
-                  document.getElementById('workflow')?.scrollIntoView({ behavior: 'smooth' });
-                }
-              }}
-              className="ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              How it works
-            </Link>
-            <Link
-              to="/#features"
-              onClick={(e) => {
-                if (location.pathname === '/') {
-                  e.preventDefault();
-                  document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
-                }
-              }}
-              className="ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Features
-            </Link>
-          </nav>
+        {!hideAuth && (
+          user ? (
+            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+              <Link
+                to="/dashboard"
+                className={`ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${
+                  location.pathname === '/dashboard'
+                    ? 'ql-header-nav-link-active text-slate-900 dark:text-white underline underline-offset-8'
+                    : ''
+                }`}
+              >
+                Dashboard
+              </Link>
+            </nav>
+          ) : (
+            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+              <Link
+                to="/#workflow"
+                onClick={(e) => {
+                  if (location.pathname === '/') {
+                    e.preventDefault();
+                    document.getElementById('workflow')?.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                className="ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                How it works
+              </Link>
+              <Link
+                to="/#features"
+                onClick={(e) => {
+                  if (location.pathname === '/') {
+                    e.preventDefault();
+                    document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                className="ql-header-nav-link hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                Features
+              </Link>
+            </nav>
+          )
         )}
 
         {/* Zone 3: Top-right account menu or Sign in */}
-        <div className="flex items-center shrink-0 relative" ref={menuRef}>
+        {!hideAuth && (
+          <div className="flex items-center shrink-0 relative" ref={menuRef}>
           {user ? (
             <>
               <button
@@ -222,7 +225,8 @@ export const Navbar: React.FC = () => {
               Sign in<span className="hidden min-[400px]:inline"> with Google</span>
             </button>
           )}
-        </div>
+          </div>
+        )}
       </div>
     </header>
   );

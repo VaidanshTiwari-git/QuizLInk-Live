@@ -34,7 +34,7 @@ service cloud.firestore {
       return slug in [
         'admin', 'dashboard', 'api', 'login', 'verify', 'q',
         'quiz', 'quizzes', 'preview', '404', 'auth', 'account',
-        'settings', 'logout', 'signin', 'signup', 'register', 'static', 'assets'
+        'settings', 'logout', 'signin', 'signup', 'register', 'static', 'assets', 'join'
       ];
     }
 
@@ -52,6 +52,7 @@ service cloud.firestore {
         && (
           url == ''
           || url.matches('^https?://.*')
+          || url.matches('^/assets/.*')
           || url.matches('^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$')
         );
     }
@@ -71,11 +72,13 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/quizzes/$(quizId))
         && get(/databases/$(database)/documents/quizzes/$(quizId)).data.status == 'published'
         && (
-          get(/databases/$(database)/documents/quizzes/$(quizId)).data.startAt == null
+          !('startAt' in get(/databases/$(database)/documents/quizzes/$(quizId)).data)
+          || get(/databases/$(database)/documents/quizzes/$(quizId)).data.startAt == null
           || get(/databases/$(database)/documents/quizzes/$(quizId)).data.startAt <= request.time
         )
         && (
-          get(/databases/$(database)/documents/quizzes/$(quizId)).data.endAt == null
+          !('endAt' in get(/databases/$(database)/documents/quizzes/$(quizId)).data)
+          || get(/databases/$(database)/documents/quizzes/$(quizId)).data.endAt == null
           || get(/databases/$(database)/documents/quizzes/$(quizId)).data.endAt >= request.time
         );
     }
@@ -171,9 +174,13 @@ service cloud.firestore {
           'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
           'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
           'showScoreImmediately', 'showAnswersAfterSubmit', 'showLeaderboard',
-          'anonymizeLeaderboard', 'privacyNotice', 'passPercent',
-          'accessCodeHash', 'theme', 'feedbackConfig', 'slug', 'slugCustomized',
-          'status', 'tabSwitchTracking', 'responseCount', 'createdAt', 'updatedAt'
+          'anonymizeLeaderboard', 'privacyNotice', 'quizRules', 'showQuizRules',
+          'showOrganisers', 'whatsappGroupUrl', 'organisers', 'passPercent',
+          'accessCodeHash', 'theme', 'feedbackConfig', 'certificateEnabled',
+          'certificateRule', 'certificateDesign', 'certificateTemplateUrl',
+          'certificateNamePos', 'certificateElements', 'certificateTypes',
+          'certificatesReleased', 'slug', 'slugCustomized', 'status',
+          'tabSwitchTracking', 'responseCount', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
@@ -184,7 +191,10 @@ service cloud.firestore {
         && (data.startAt == null || data.startAt is timestamp)
         && (data.endAt == null || data.endAt is timestamp)
         && data.timeLimitMinutes is number && data.timeLimitMinutes >= 0 && data.timeLimitMinutes <= 1440
-        && data.attemptLimitPerEmail is bool
+        && (
+          data.attemptLimitPerEmail is bool
+          || (data.attemptLimitPerEmail is number && data.attemptLimitPerEmail >= 0 && data.attemptLimitPerEmail <= 50)
+        )
         && data.shuffleQuestions is bool
         && data.shuffleOptions is bool
         && data.showScoreImmediately is bool
@@ -192,10 +202,35 @@ service cloud.firestore {
         && (!('showLeaderboard' in data) || data.showLeaderboard is bool)
         && (!('anonymizeLeaderboard' in data) || data.anonymizeLeaderboard is bool)
         && (!('privacyNotice' in data) || (data.privacyNotice is string && data.privacyNotice.size() <= 1000))
+        && (!('quizRules' in data) || (data.quizRules is string && data.quizRules.size() <= 3000))
+        && (!('showQuizRules' in data) || data.showQuizRules is bool)
+        && (!('showOrganisers' in data) || data.showOrganisers is bool)
+        && (!('whatsappGroupUrl' in data) || (data.whatsappGroupUrl is string && data.whatsappGroupUrl.size() <= 500))
+        && (!('organisers' in data) || (
+          data.organisers is list
+          && data.organisers.size() <= 10
+          && (data.organisers.size() == 0 || data.organisers[0] is map)
+        ))
         && data.passPercent is number && data.passPercent >= 0 && data.passPercent <= 100
         && data.accessCodeHash is string && data.accessCodeHash.size() <= 128
         && isValidTheme(data.theme)
         && (!('feedbackConfig' in data) || isValidFeedbackConfig(data.feedbackConfig))
+        && (!('certificateEnabled' in data) || data.certificateEnabled is bool)
+        && (!('certificateRule' in data) || data.certificateRule in ['passed', 'everyone'])
+        && (!('certificateDesign' in data) || data.certificateDesign is map)
+        && (!('certificateTemplateUrl' in data) || isValidImageUrl(data.certificateTemplateUrl))
+        && (!('certificateNamePos' in data) || data.certificateNamePos is map)
+        && (!('certificateElements' in data) || (
+          data.certificateElements is list
+          && data.certificateElements.size() <= 40
+          && (data.certificateElements.size() == 0 || data.certificateElements[0] is map)
+        ))
+        && (!('certificateTypes' in data) || (
+          data.certificateTypes is list
+          && data.certificateTypes.size() <= 20
+          && (data.certificateTypes.size() == 0 || data.certificateTypes[0] is map)
+        ))
+        && (!('certificatesReleased' in data) || data.certificatesReleased is bool)
         && (data.slug == '' || isValidSlug(data.slug))
         && (!('slugCustomized' in data) || data.slugCustomized is bool)
         && data.status in ['draft', 'published', 'paused', 'closed']
@@ -304,7 +339,8 @@ service cloud.firestore {
           'respondentDetails', 'email', 'score', 'totalPoints',
           'percentage', 'passed', 'rank', 'graded',
           'startedAt', 'submittedAt', 'durationSeconds',
-          'attemptNumber', 'sessionId', 'tabSwitchCount', 'deviceInfo'
+          'attemptNumber', 'sessionId', 'tabSwitchCount', 'deviceInfo',
+          'certificateTypeId'
         ])
         && data.respondentDetails is map && data.respondentDetails.size() <= 40
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
@@ -320,7 +356,8 @@ service cloud.firestore {
         && data.attemptNumber is number && data.attemptNumber >= 1 && data.attemptNumber <= 10000
         && isValidId(data.sessionId)
         && data.tabSwitchCount is number && data.tabSwitchCount >= 0 && data.tabSwitchCount <= 9999
-        && isValidDeviceInfo(data.deviceInfo);
+        && isValidDeviceInfo(data.deviceInfo)
+        && (!('certificateTypeId' in data) || (data.certificateTypeId is string && data.certificateTypeId.size() <= 128));
     }
 
     function isValidResponseAnswer(data) {
@@ -426,14 +463,18 @@ service cloud.firestore {
           )
         )
         && (
-          // Action 1: Edit quiz details, schedule, settings, theme, or feedback configuration
+          // Action 1: Edit quiz details, schedule, settings, theme, rules, organisers, certificates, or feedback configuration
           incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'description', 'welcomeMessage', 'thankYouMessage',
             'resultMessage', 'startAt', 'endAt', 'timeLimitMinutes',
             'attemptLimitPerEmail', 'shuffleQuestions', 'shuffleOptions',
             'showScoreImmediately', 'showAnswersAfterSubmit', 'showLeaderboard',
-            'anonymizeLeaderboard', 'privacyNotice', 'passPercent',
-            'accessCodeHash', 'theme', 'feedbackConfig', 'tabSwitchTracking', 'updatedAt'
+            'anonymizeLeaderboard', 'privacyNotice', 'quizRules', 'showQuizRules',
+            'showOrganisers', 'whatsappGroupUrl', 'organisers', 'passPercent',
+            'accessCodeHash', 'theme', 'feedbackConfig', 'certificateEnabled',
+            'certificateRule', 'certificateDesign', 'certificateTemplateUrl',
+            'certificateNamePos', 'certificateElements', 'certificateTypes',
+            'certificatesReleased', 'tabSwitchTracking', 'updatedAt'
           ])
           // Action 2: Publish, pause, resume, close, or update custom slug
           || incoming().diff(existing()).affectedKeys().hasOnly([
@@ -442,7 +483,11 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'slug', 'slugCustomized', 'updatedAt'
           ])
-          // Action 3: Sync responseCount when owner grades pending responses or deletes a response
+          // Action 3: Toggle certificate release
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'certificatesReleased', 'updatedAt'
+          ])
+          // Action 4: Sync responseCount when owner grades pending responses or deletes a response
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['responseCount', 'updatedAt'])
             && incoming().responseCount is number
@@ -578,7 +623,10 @@ service cloud.firestore {
           && isValidAttemptLock(incoming())
           && incoming().createdAt == request.time
           && isQuizOpenForSubmission(quizId)
-          && get(/databases/$(database)/documents/quizzes/$(quizId)).data.attemptLimitPerEmail == true;
+          && (
+            get(/databases/$(database)/documents/quizzes/$(quizId)).data.attemptLimitPerEmail == true
+            || get(/databases/$(database)/documents/quizzes/$(quizId)).data.attemptLimitPerEmail == 1
+          );
         allow update: if false;
         allow delete: if isValidId(quizId)
           && isValidId(lockId)
@@ -620,11 +668,13 @@ service cloud.firestore {
             (
               incoming().graded == true
               && incoming().diff(existing()).affectedKeys().hasOnly([
-                'score', 'totalPoints', 'percentage', 'passed', 'rank', 'graded', 'attemptNumber'
+                'score', 'totalPoints', 'percentage', 'passed', 'rank', 'graded', 'attemptNumber', 'certificateTypeId'
               ])
             )
-            // Action 2: Owner recalculates rank across responses
+            // Action 2: Owner recalculates rank or certificate assignment across responses
             || incoming().diff(existing()).affectedKeys().hasOnly(['rank'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['rank', 'certificateTypeId'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['certificateTypeId'])
           );
         allow delete: if isValidId(quizId) && isValidId(responseId) && isQuizOwner(quizId);
 
@@ -639,8 +689,16 @@ service cloud.firestore {
             && incoming().pointsAwarded == 0
             && isQuizOpenForSubmission(quizId)
             && exists(/databases/$(database)/documents/quizzes/$(quizId)/questions/$(questionId))
-            && existsAfter(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId))
-            && getAfter(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId)).data.graded == false;
+            && (
+              (
+                exists(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId))
+                && get(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId)).data.graded == false
+              )
+              || (
+                existsAfter(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId))
+                && getAfter(/databases/$(database)/documents/quizzes/$(quizId)/responses/$(responseId)).data.graded == false
+              )
+            );
           allow update: if isValidId(quizId)
             && isValidId(responseId)
             && isValidId(questionId)

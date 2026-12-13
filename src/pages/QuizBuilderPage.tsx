@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlignCenter,
@@ -477,50 +477,6 @@ export const QuizBuilderPage: React.FC = () => {
     setIsDirty(true);
     setSaveStatus('unsaved');
   }, []);
-
-  const runTemplateLineDetection = useCallback(
-    async (imageUrl: string) => {
-      const clean = imageUrl.trim();
-      if (!clean || !isSafeImageSource(clean)) {
-        setLineDetectStatus(null);
-        return;
-      }
-      setDetectingNameLine(true);
-      try {
-        const res = await detectCertificateNameLine(clean);
-        if (res.found) {
-          setCertificateNamePos(res.pos);
-          setCertificateDesign((prev) => ({
-            ...prev,
-            namePosition: {
-              x: Math.round(res.pos.x),
-              y: Math.round(res.pos.y),
-            },
-          }));
-          setLineDetectStatus({
-            type: 'found',
-            message: `Name line detected automatically (${res.pos.x}% across, ${res.pos.y}% down, width ${res.pos.width}%). Check the red marker below or tap the image to adjust.`,
-          });
-          markDirty();
-        } else if (res.reason === 'cors') {
-          setLineDetectStatus({
-            type: 'cors',
-            message:
-              'Could not scan this external link for lines due to website CORS rules. Tap the small preview image once to place the name manually, or upload the PNG/JPG file directly.',
-          });
-        } else {
-          setLineDetectStatus({
-            type: 'not_found',
-            message:
-              'No horizontal name line was found. Tap anywhere on the small template preview below once to set where the student name should go.',
-          });
-        }
-      } finally {
-        setDetectingNameLine(false);
-      }
-    },
-    [markDirty]
-  );
 
   const performSave = useCallback(async () => {
     if (!quizId || !quizMeta || !user || isUploadingImages) return;

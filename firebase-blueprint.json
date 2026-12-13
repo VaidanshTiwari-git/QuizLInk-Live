@@ -26,7 +26,7 @@
         "startAt": { "type": "string", "format": "date-time" },
         "endAt": { "type": "string", "format": "date-time" },
         "timeLimitMinutes": { "type": "number" },
-        "attemptLimitPerEmail": { "type": "boolean" },
+        "attemptLimitPerEmail": { "type": "number" },
         "shuffleQuestions": { "type": "boolean" },
         "shuffleOptions": { "type": "boolean" },
         "showScoreImmediately": { "type": "boolean" },
@@ -52,6 +52,14 @@
           "type": "object",
           "description": "Optional feedback toggle, heading, and intro text"
         },
+        "certificateEnabled": { "type": "boolean" },
+        "certificateRule": { "type": "string", "enum": ["passed", "everyone"] },
+        "certificateDesign": { "type": "object", "description": "Certificate style, colors, typography, and copy" },
+        "certificateTemplateUrl": { "type": "string", "maxLength": 420000 },
+        "certificateNamePos": { "type": "object", "description": "Normalized name placement on template image" },
+        "certificateElements": { "type": "array", "description": "Up to 40 custom certificate overlay elements" },
+        "certificateTypes": { "type": "array", "description": "Up to 20 conditional certificate tiers" },
+        "certificatesReleased": { "type": "boolean" },
         "slug": { "type": "string", "maxLength": 60 },
         "slugCustomized": { "type": "boolean" },
         "status": { "type": "string", "enum": ["draft", "published", "paused", "closed"] },
@@ -179,7 +187,8 @@
         "attemptNumber": { "type": "number" },
         "sessionId": { "type": "string", "maxLength": 128 },
         "tabSwitchCount": { "type": "number" },
-        "deviceInfo": { "type": "object" }
+        "deviceInfo": { "type": "object" },
+        "certificateTypeId": { "type": "string", "maxLength": 128 }
       },
       "required": [
         "respondentDetails",

@@ -12,6 +12,8 @@ import { QuizBuilderPage } from './pages/QuizBuilderPage';
 import { ResponseDetailPage } from './pages/ResponseDetailPage';
 import { ResponsesPage } from './pages/ResponsesPage';
 import { SharePage } from './pages/SharePage';
+import { StudentJoinPage } from './pages/StudentJoinPage';
+import { isStudentPortalMode } from './utils/appMode';
 
 function LegacyQuizSlugRedirect() {
   const { slug } = useParams<{ slug: string }>();
@@ -30,14 +32,35 @@ export default function App() {
             <BrowserRouter>
               <OwnerNavigationProvider>
               <Routes>
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/quiz/:quizId/edit" element={<QuizBuilderPage />} />
-                <Route path="/quiz/:quizId/share" element={<SharePage />} />
-                <Route path="/quiz/:quizId/responses" element={<ResponsesPage />} />
-                <Route path="/quiz/:quizId/responses/:responseId" element={<ResponseDetailPage />} />
+                <Route path="/" element={isStudentPortalMode ? <StudentJoinPage /> : <LandingPage />} />
+                <Route path="/join" element={<StudentJoinPage />} />
+                <Route
+                  path="/dashboard"
+                  element={isStudentPortalMode ? <Navigate to="/" replace /> : <DashboardPage />}
+                />
+                <Route
+                  path="/quiz/:quizId/edit"
+                  element={isStudentPortalMode ? <Navigate to="/" replace /> : <QuizBuilderPage />}
+                />
+                <Route
+                  path="/quiz/:quizId/share"
+                  element={isStudentPortalMode ? <Navigate to="/" replace /> : <SharePage />}
+                />
+                <Route
+                  path="/quiz/:quizId/responses"
+                  element={isStudentPortalMode ? <Navigate to="/" replace /> : <ResponsesPage />}
+                />
+                <Route
+                  path="/quiz/:quizId/responses/:responseId"
+                  element={isStudentPortalMode ? <Navigate to="/" replace /> : <ResponseDetailPage />}
+                />
                 <Route path="/q/:slug" element={<LegacyQuizSlugRedirect />} />
-                <Route path="/preview/:quizId" element={<PublicQuizPage isPreviewRoute />} />
+                <Route
+                  path="/preview/:quizId"
+                  element={
+                    isStudentPortalMode ? <Navigate to="/" replace /> : <PublicQuizPage isPreviewRoute />
+                  }
+                />
                 <Route path="/404" element={<NotFoundPage />} />
                 <Route path="/:slug" element={<PublicQuizPage />} />
                 <Route path="*" element={<NotFoundPage />} />
